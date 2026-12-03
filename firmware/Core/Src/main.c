@@ -1,44 +1,192 @@
 /**
  * @file    main.c
- * @brief   Firmware IMUGPStoCAN - paso 1: arranque del reloj y prueba de LEDs.
+ * @brief   Firmware IMUGPStoCAN - paso 2: lectura de la IMU BMI088 (U6).
  *
- * Secuencia de prueba (se repite sin fin):
- *   1. Barrido: cada LED se enciende solo durante 500 ms, en orden
- *      ROJO (D4) -> VERDE (D5) -> AZUL (D6) -> AMARILLO (D7).
- *   2. Todos encendidos 1 s.
- *   3. Todos apagados 500 ms.
+ * Al arrancar hace un barrido corto de los 4 LEDs (prueba de LEDs) y luego
+ * inicializa el BMI088. Lee acelerometro y giroscopio a 100 Hz y manda una
+ * linea de texto por SWO cada 100 ms. Los datos tambien quedan en la variable
+ * global `imu` para verlos con Live Watch en el depurador.
  *
- * Si un LED no enciende nunca, revisar su soldadura, su polaridad y su
- * resistencia en RN1. Si queda siempre encendido, revisar cortos a GND en
- * el catodo.
+ * LEDs:
+ *   - VERDE parpadea (1 Hz)      -> IMU OK, leyendo.
+ *   - AZUL encendido             -> placa inclinada mas de ~30 grados
+ *                                   (|ax| o |ay| > 0.5 g). Sirve para ver sin
+ *                                   depurador que los datos son reales.
+ *   - AMARILLO encendido         -> girando a mas de 30 dps en algun eje.
+ *   - ROJO fijo                  -> el acelerometro no responde (ID != 0x1E).
+ *   - ROJO + AMARILLO fijos      -> el giroscopio no responde (ID != 0x0F).
+ *   - ROJO parpadea rapido       -> respondio el ID pero fallo la
+ *                                   configuracion, o hay errores de SPI.
+ * Si la IMU falla, se reintenta cada 1 s.
  */
 #include "main.h"
 #include "board.h"
+#include "bmi088.h"
 #include "led.h"
+#include "swo.h"
 
-#define STEP_MS     500U
-#define ALL_ON_MS   1000U
+#include <stdlib.h>
+
+#define SAMPLE_MS       10U     /* 100 Hz, igual que el ODR configurado */
+#define PRINT_MS        100U
+#define TEMP_MS         1000U
+#define RETRY_MS        1000U
+
+#define TILT_MG         500     /* ~30 grados */
+#define ROTATION_CDPS   3000    /* 30 dps */
+
+/* Visible en el depurador (Live Watch / Watch). */
+volatile bmi088_data_t imu;
+volatile bmi088_status_t imu_status;
+volatile uint8_t imu_acc_id;
+volatile uint8_t imu_gyr_id;
+volatile uint32_t imu_samples;
+volatile uint32_t imu_spi_errors;
 
 static void SystemClock_Config(void);
+static void led_sweep(void);
+static void imu_run(void);
+static void show_error(bmi088_status_t st);
+
+static const char *status_str(bmi088_status_t st)
+{
+    switch (st) {
+    case BMI088_OK:             return "OK";
+    case BMI088_ERR_SPI:        return "error SPI";
+    case BMI088_ERR_ACC_ID:     return "acelerometro no responde";
+    case BMI088_ERR_GYR_ID:     return "giroscopio no responde";
+    case BMI088_ERR_ACC_CONFIG: return "acelerometro no acepta la configuracion";
+    case BMI088_ERR_GYR_CONFIG: return "giroscopio no acepta la configuracion";
+    }
+    return "?";
+}
 
 int main(void)
 {
     HAL_Init();
     SystemClock_Config();
     led_init();
+    led_sweep();
+
+    swo_printf("\r\nIMUGPStoCAN - prueba BMI088, SYSCLK %lu Hz\r\n",
+               (unsigned long)SystemCoreClock);
 
     for (;;) {
-        for (int i = 0; i < LED_COUNT; i++) {
-            led_all(false);
-            led_set((led_t)i, true);
-            HAL_Delay(STEP_MS);
+        uint8_t acc_id, gyr_id;
+        bmi088_status_t st = bmi088_init();
+        imu_status = st;
+
+        bmi088_read_ids(&acc_id, &gyr_id);
+        imu_acc_id = acc_id;
+        imu_gyr_id = gyr_id;
+        swo_printf("BMI088: ID acel 0x%02X (esperado 0x%02X), ID giro 0x%02X (esperado 0x%02X): %s\r\n",
+                   acc_id, BMI088_ACC_CHIP_ID, gyr_id, BMI088_GYR_CHIP_ID, status_str(st));
+
+        if (st == BMI088_OK) {
+            imu_run();      /* solo vuelve si hay demasiados errores de SPI */
+        } else {
+            show_error(st);
+        }
+    }
+}
+
+/** Barrido corto de los LEDs al arrancar (confirma que el firmware corre). */
+static void led_sweep(void)
+{
+    for (int i = 0; i < LED_COUNT; i++) {
+        led_all(false);
+        led_set((led_t)i, true);
+        HAL_Delay(150);
+    }
+    led_all(false);
+}
+
+/** Muestra el error en los LEDs durante RETRY_MS. */
+static void show_error(bmi088_status_t st)
+{
+    led_all(false);
+    switch (st) {
+    case BMI088_ERR_ACC_ID:
+        led_set(LED_RED, true);
+        HAL_Delay(RETRY_MS);
+        break;
+    case BMI088_ERR_GYR_ID:
+        led_set(LED_RED, true);
+        led_set(LED_YELLOW, true);
+        HAL_Delay(RETRY_MS);
+        break;
+    default:
+        for (uint32_t t = 0; t < RETRY_MS; t += 100U) {
+            led_toggle(LED_RED);
+            HAL_Delay(100);
+        }
+        break;
+    }
+    led_all(false);
+}
+
+static void imu_run(void)
+{
+    bmi088_data_t d = {0};
+    uint32_t next_sample = HAL_GetTick();
+    uint32_t last_print = next_sample;
+    uint32_t last_temp = next_sample - TEMP_MS;
+    uint32_t last_blink = next_sample;
+    uint32_t consecutive_errors = 0;
+
+    swo_puts("ax_mg ay_mg az_mg  gx_cdps gy_cdps gz_cdps  temp_dC\r\n");
+
+    for (;;) {
+        uint32_t now = HAL_GetTick();
+        if ((int32_t)(now - next_sample) < 0) {
+            continue;
+        }
+        next_sample += SAMPLE_MS;
+        if ((int32_t)(now - next_sample) > 0) {
+            next_sample = now + SAMPLE_MS;   /* nos atrasamos: no acumular */
         }
 
-        led_all(true);
-        HAL_Delay(ALL_ON_MS);
+        bool read_temp = (now - last_temp) >= TEMP_MS;
+        if (read_temp) {
+            last_temp = now;
+        }
 
-        led_all(false);
-        HAL_Delay(STEP_MS);
+        if (bmi088_read(&d, read_temp) != BMI088_OK) {
+            imu_spi_errors++;
+            if (++consecutive_errors >= 10U) {
+                imu_status = BMI088_ERR_SPI;
+                swo_puts("BMI088: demasiados errores de SPI, reiniciando\r\n");
+                show_error(BMI088_ERR_SPI);
+                return;
+            }
+            continue;
+        }
+        consecutive_errors = 0;
+        imu_samples++;
+        imu = d;
+
+        bool tilted = abs((int)d.acc_mg[0]) > TILT_MG || abs((int)d.acc_mg[1]) > TILT_MG;
+        bool rotating = false;
+        for (int i = 0; i < 3; i++) {
+            if (abs((int)d.gyr_cdps[i]) > ROTATION_CDPS) {
+                rotating = true;
+            }
+        }
+        led_set(LED_RED, false);
+        led_set(LED_BLUE, tilted);
+        led_set(LED_YELLOW, rotating);
+        if (now - last_blink >= 500U) {
+            last_blink = now;
+            led_toggle(LED_GREEN);
+        }
+
+        if (now - last_print >= PRINT_MS) {
+            last_print = now;
+            swo_printf("%6ld %6ld %6ld  %7ld %7ld %7ld  %4ld\r\n",
+                       (long)d.acc_mg[0], (long)d.acc_mg[1], (long)d.acc_mg[2],
+                       (long)d.gyr_cdps[0], (long)d.gyr_cdps[1], (long)d.gyr_cdps[2],
+                       (long)d.temp_dc);
+        }
     }
 }
 
