@@ -3,23 +3,16 @@
   "tasks": [
     {
       "label": "Configurar (Debug)",
-      "type": "shell",
-      "command": "cmake",
-      "args": [
-        "--preset",
-        "Debug"
-      ],
+      "type": "cmake",
+      "command": "configure",
+      "preset": "Debug",
       "problemMatcher": []
     },
     {
       "label": "Compilar (Debug)",
-      "type": "shell",
-      "command": "cmake",
-      "args": [
-        "--build",
-        "--preset",
-        "Debug"
-      ],
+      "type": "cmake",
+      "command": "build",
+      "preset": "Debug",
       "dependsOn": "Configurar (Debug)",
       "group": {
         "kind": "build",
