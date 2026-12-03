@@ -109,6 +109,10 @@ bool can_bus_init(void)
     return true;
 }
 
+/* Espera maxima por un mailbox libre (HAL_GetTick tiene 1 ms de resolucion,
+ * asi que espera entre 1 y 2 ms). */
+#define CAN_TX_WAIT_MS  2U
+
 bool can_bus_send(uint16_t std_id, const uint8_t *data, uint8_t len)
 {
     CAN_TxHeaderTypeDef h = {0};
@@ -117,9 +121,15 @@ bool can_bus_send(uint16_t std_id, const uint8_t *data, uint8_t len)
     if (!can_ready || len > 8U) {
         return false;
     }
-    if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0U) {
-        can_bus_stats.tx_dropped++;
-        return false;
+    /* Solo hay 3 mailboxes y el GPS manda 4 tramas seguidas: esperar un poco
+     * a que se libere uno (una trama de 8 bytes tarda ~0.25 ms a 500 kbit/s).
+     * Si nadie hace ACK, al pasar CAN_TX_WAIT_MS se descarta como antes. */
+    uint32_t start = HAL_GetTick();
+    while (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0U) {
+        if (HAL_GetTick() - start >= CAN_TX_WAIT_MS) {
+            can_bus_stats.tx_dropped++;
+            return false;
+        }
     }
 
     h.StdId = std_id & 0x7FFU;
