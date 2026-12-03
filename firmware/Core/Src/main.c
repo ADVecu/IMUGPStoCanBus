@@ -229,6 +229,16 @@ static void gps_print(void)
     bool fix = gps_get_data(&g);
     const gps_nmea_stats_t *st = gps_get_stats();
 
+    static const char *const src_name[] = { "ninguna", "rusEFI", "GPS" };
+    int32_t r = (int32_t)(telemetry_attitude.roll_deg * 10.0f);
+    int32_t p = (int32_t)(telemetry_attitude.pitch_deg * 10.0f);
+    unsigned src = (unsigned)telemetry_attitude.speed_src;
+    swo_printf("INCL: roll %s%ld.%ld pitch %s%ld.%ld grados, vel %lu km/h (%s), GPS %lu baud\r\n",
+               r < 0 ? "-" : "", (long)(labs(r) / 10), (long)(labs(r) % 10),
+               p < 0 ? "-" : "", (long)(labs(p) / 10), (long)(labs(p) % 10),
+               (unsigned long)telemetry_attitude.speed_kmh,
+               src < 3U ? src_name[src] : "?", (unsigned long)gps_baud());
+
     if (!gps_link_ok()) {
         swo_printf("GPS: sin datos en USART2 (%lu sentencias, %lu checksum malos)\r\n",
                    (unsigned long)st->sentences, (unsigned long)st->checksum_errors);

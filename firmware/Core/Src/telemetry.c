@@ -3,10 +3,12 @@
  * @brief   Arma y envia las tramas CAN de IMU, GPS y estado (ver telemetry.h).
  */
 #include "telemetry.h"
+#include "attitude.h"
 #include "can_bus.h"
 #include "main.h"
 #include "swo.h"
 
+#include <math.h>
 #include <string.h>
 
 /* Bits del byte de flags de STATUS */
@@ -23,6 +25,27 @@ static uint32_t last_gps_poll_ms;
 static uint32_t last_gps_update = 0xFFFFFFFFU;
 static bool gps_present;
 static bool gps_fix;
+
+/* Ultimo dato del GPS y cuando llego (para la velocidad) */
+static telemetry_gps_t gps_last;
+static uint32_t gps_last_update_ms;
+static bool gps_speed_ok_flag;
+static uint32_t last_vss_ms;
+
+/* Velocidad recibida de rusEFI */
+static uint8_t ecu_kph;
+static uint32_t ecu_rx_ms;
+static bool ecu_seen;
+
+/* Inclinacion */
+static attitude_t att;
+static uint32_t last_imu_ms;
+static bool imu_started;
+static uint8_t att_div;
+static uint8_t att_counter;
+
+/* Visible en Live Watch / SWO */
+volatile telemetry_attitude_t telemetry_attitude;
 
 /** Version por defecto: sin modulo GPS. El modulo gps la reemplaza. */
 __attribute__((weak)) bool telemetry_gps_get(telemetry_gps_t *out)
@@ -56,6 +79,131 @@ static int16_t sat16(int32_t v)
     return (int16_t)v;
 }
 
+
+/* ---------- Ejes del vehiculo ---------- */
+
+static float pick_axis(const float v[3], int sel)
+{
+    int i = (sel < 0 ? -sel : sel) - 1;
+    if (i < 0 || i > 2) {
+        return 0.0f;
+    }
+    return sel < 0 ? -v[i] : v[i];
+}
+
+static void to_vehicle(const float in[3], float out[3])
+{
+    out[0] = pick_axis(in, IMU_MOUNT_X);
+    out[1] = pick_axis(in, IMU_MOUNT_Y);
+    out[2] = pick_axis(in, IMU_MOUNT_Z);
+}
+
+/* ---------- Velocidad: rusEFI si llega, si no GPS ---------- */
+
+static void rx_poll(uint32_t now)
+{
+    uint16_t id;
+    uint8_t data[8];
+    uint8_t len;
+
+    while (can_bus_receive(&id, data, &len)) {
+        if (id == ECU_SPEED_CAN_ID && len > ECU_SPEED_BYTE) {
+            ecu_kph = data[ECU_SPEED_BYTE];
+            ecu_rx_ms = now;
+            ecu_seen = true;
+        }
+    }
+}
+
+static bool gps_speed_ok(uint32_t now)
+{
+    return gps_speed_ok_flag && (now - gps_last_update_ms) < GPS_SPEED_TIMEOUT_MS;
+}
+
+static speed_source_t current_speed(uint32_t now, float *mps)
+{
+    if (ecu_seen && (now - ecu_rx_ms) < ECU_SPEED_TIMEOUT_MS) {
+        *mps = (float)ecu_kph / 3.6f;
+        return SPEED_SRC_ECU;
+    }
+    if (gps_speed_ok(now)) {
+        *mps = (float)gps_last.speed_cms / 100.0f;
+        return SPEED_SRC_GPS;
+    }
+    *mps = 0.0f;
+    return SPEED_SRC_NONE;
+}
+
+/* ---------- Codificacion ---------- */
+
+/** Valor con offset 0x8000, como el Bosch MM5.10 (y como lo lee rusEFI). */
+static uint16_t mm510(float value, float per_lsb)
+{
+    float raw = value / per_lsb;
+    raw += (raw >= 0.0f) ? 0.5f : -0.5f;
+    if (raw > 32767.0f) {
+        raw = 32767.0f;
+    } else if (raw < -32768.0f) {
+        raw = -32768.0f;
+    }
+    return (uint16_t)((int32_t)raw + 0x8000);
+}
+
+static int16_t cdeg(float deg)
+{
+    float v = deg * 100.0f;
+    v += (v >= 0.0f) ? 0.5f : -0.5f;
+    return sat16((int32_t)v);
+}
+
+static void send_mm510(const float acc[3], const float gyr[3])
+{
+    uint8_t b[8];
+
+    /* 0x174: bytes 0-1 yaw rate, 4-5 aceleracion lateral (Y) */
+    put_u16(&b[0], mm510(gyr[2], MM510_RATE_DPS_PER_LSB));
+    put_u16(&b[2], 0x8000U);
+    put_u16(&b[4], mm510(acc[1], MM510_ACC_G_PER_LSB));
+    put_u16(&b[6], 0);
+    can_bus_send(CAN_ID_MM510_YAW_Y, b, 8);
+
+    /* 0x178: bytes 0-1 roll rate (rusEFI no lo lee), 4-5 aceleracion longitudinal (X) */
+    put_u16(&b[0], mm510(gyr[0], MM510_RATE_DPS_PER_LSB));
+    put_u16(&b[4], mm510(acc[0], MM510_ACC_G_PER_LSB));
+    can_bus_send(CAN_ID_MM510_ROLL_X, b, 8);
+
+    /* 0x17C: bytes 0-1 pitch rate (rusEFI no lo lee), 4-5 aceleracion vertical (Z) */
+    put_u16(&b[0], mm510(gyr[1], MM510_RATE_DPS_PER_LSB));
+    put_u16(&b[4], mm510(acc[2], MM510_ACC_G_PER_LSB));
+    can_bus_send(CAN_ID_MM510_Z, b, 8);
+}
+
+static void send_attitude(float speed_mps, speed_source_t src)
+{
+    uint8_t b[8];
+    uint32_t v = (uint32_t)(speed_mps * 360.0f + 0.5f);   /* 0.01 km/h */
+
+    put_u16(&b[0], (uint16_t)cdeg(att.roll_deg));
+    put_u16(&b[2], (uint16_t)cdeg(att.pitch_deg));
+    put_u16(&b[4], (uint16_t)(v > 0xFFFFU ? 0xFFFFU : v));
+    b[6] = (uint8_t)src;
+    b[7] = att_counter++;
+    can_bus_send(CAN_ID_ATTITUDE, b, 8);
+}
+
+static void send_e46_speed(void)
+{
+    uint8_t b[8];
+    /* E46 ABS 0x1F0: 4 velocidades de rueda, uint16 LE, km/h * 16.
+     * rusEFI promedia las traseras (bytes 4-7). */
+    uint32_t kph16 = ((uint32_t)gps_last.speed_cms * 576U + 500U) / 1000U;
+    uint16_t w = (uint16_t)(kph16 > 0xFFFFU ? 0xFFFFU : kph16);
+    for (int i = 0; i < 4; i++) {
+        put_u16(&b[2 * i], w);
+    }
+    can_bus_send(CAN_ID_E46_ABS, b, 8);
+}
+
 bool telemetry_init(void)
 {
     bool ok = can_bus_init();
@@ -66,12 +214,49 @@ bool telemetry_init(void)
     } else {
         swo_puts("CAN: no se pudo iniciar el bxCAN\r\n");
     }
+    if (ok) {
+        static const uint16_t rx_ids[] = { ECU_SPEED_CAN_ID };
+        if (!can_bus_set_rx_ids(rx_ids, 1)) {
+            swo_puts("CAN: no se pudo configurar el filtro de recepcion\r\n");
+        }
+    }
+    attitude_init(&att);
     last_status_ms = HAL_GetTick() - TELEMETRY_STATUS_MS;  /* STATUS de inmediato */
     return ok;
 }
 
 void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
 {
+    uint32_t now = HAL_GetTick();
+    float acc[3], gyr[3];
+
+    /* --- Inclinacion (ejes del vehiculo) --- */
+    to_vehicle(d->acc_g, acc);
+    to_vehicle(d->gyr_dps, gyr);
+
+    float dt = imu_started ? (float)(now - last_imu_ms) / 1000.0f : 0.01f;
+    last_imu_ms = now;
+    imu_started = true;
+
+    rx_poll(now);
+    float speed_mps;
+    speed_source_t src = current_speed(now, &speed_mps);
+    attitude_update(&att, acc, gyr, dt, speed_mps, src != SPEED_SRC_NONE);
+
+    telemetry_attitude.roll_deg   = att.roll_deg;
+    telemetry_attitude.pitch_deg  = att.pitch_deg;
+    telemetry_attitude.speed_kmh  = speed_mps * 3.6f;
+    telemetry_attitude.speed_src  = src;
+
+#if TELEMETRY_RUSEFI_IMU
+    send_mm510(acc, gyr);
+#endif
+    if (++att_div >= TELEMETRY_ATTITUDE_DIV) {
+        att_div = 0;
+        send_attitude(speed_mps, src);
+    }
+
+#if TELEMETRY_RAW_IMU
     uint8_t b[8];
 
     /* IMU_ACCEL: ax, ay, az int16 [1 mg], estado IMU, contador */
@@ -92,6 +277,7 @@ void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
     put_u16(&b[6], (uint16_t)sat16(d->temp_dc));
     can_bus_send(CAN_ID_IMU_GYRO, b, 8);
 
+#endif
     imu_counter++;
 }
 
@@ -158,6 +344,8 @@ void telemetry_poll(bmi088_status_t imu_status)
 {
     uint32_t now = HAL_GetTick();
 
+    rx_poll(now);
+
     if (now - last_gps_poll_ms >= TELEMETRY_GPS_POLL_MS) {
         telemetry_gps_t g;
         last_gps_poll_ms = now;
@@ -167,12 +355,27 @@ void telemetry_poll(bmi088_status_t imu_status)
             gps_fix = g.fix_quality != 0U;
             if (g.update_count != last_gps_update) {
                 last_gps_update = g.update_count;
+                gps_last = g;
+                gps_last_update_ms = now;
+                gps_speed_ok_flag = gps_fix;
                 send_gps(&g);
             }
         } else {
             gps_fix = false;
+            gps_speed_ok_flag = false;
         }
     }
+
+#if TELEMETRY_RUSEFI_VSS
+    /* Velocidad GPS para rusEFI, solo con fix (sin trama, rusEFI la invalida
+     * a los 500 ms). */
+    if (now - last_vss_ms >= TELEMETRY_VSS_MS) {
+        last_vss_ms = now;
+        if (gps_speed_ok(now)) {
+            send_e46_speed();
+        }
+    }
+#endif
 
     if (now - last_status_ms >= TELEMETRY_STATUS_MS) {
         last_status_ms = now;

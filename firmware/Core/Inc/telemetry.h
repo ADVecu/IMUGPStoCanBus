@@ -15,6 +15,15 @@
  *   0x111  GPS_VELOCITY  cada fix  velocidad [0.01 m/s], rumbo [0.01 grados], altitud [mm]
  *   0x112  GPS_STATUS    cada fix  calidad del fix, satelites, HDOP, contador
  *   0x113  GPS_TIME      cada fix  fecha y hora UTC
+ *   0x103  ATTITUDE      20 ms     inclinacion y pitch [0.01 grados], velocidad usada
+ *
+ * Compatibilidad con rusEFI (IDs fijos, no dependen de CAN_BASE_ID):
+ *   0x174  MM5.10 YAW_Y  10 ms     yaw rate y aceleracion lateral (Bosch MM5.10)
+ *   0x178  MM5.10 ROLL_X 10 ms     roll rate y aceleracion longitudinal
+ *   0x17C  MM5.10 Z      10 ms     pitch rate y aceleracion vertical
+ *   0x1F0  BMW E46 ABS   50 ms     velocidad GPS como velocidad de ruedas (solo con fix)
+ * Y se recibe:
+ *   0x201  rusEFI Speeds (broadcast base 0x200 + 1), byte 6 = velocidad [km/h]
  */
 #ifndef TELEMETRY_H
 #define TELEMETRY_H
@@ -37,9 +46,65 @@
 #define CAN_ID_GPS_VELOCITY     (CAN_BASE_ID + 0x11U)
 #define CAN_ID_GPS_STATUS       (CAN_BASE_ID + 0x12U)
 #define CAN_ID_GPS_TIME         (CAN_BASE_ID + 0x13U)
+#define CAN_ID_ATTITUDE         (CAN_BASE_ID + 0x03U)
+
+/* --- Compatibilidad con rusEFI --- */
+/* Poner en 0 para no mandar las tramas MM5.10 / E46. */
+#ifndef TELEMETRY_RUSEFI_IMU
+#define TELEMETRY_RUSEFI_IMU    1
+#endif
+#ifndef TELEMETRY_RUSEFI_VSS
+#define TELEMETRY_RUSEFI_VSS    1
+#endif
+/* Poner en 0 para no mandar 0x100/0x101 (si solo se usa MM5.10). */
+#ifndef TELEMETRY_RAW_IMU
+#define TELEMETRY_RAW_IMU       1
+#endif
+
+#define CAN_ID_MM510_YAW_Y      0x174U  /* rusEFI: imuType = MM5.10 */
+#define CAN_ID_MM510_ROLL_X     0x178U
+#define CAN_ID_MM510_Z          0x17CU
+#define MM510_RATE_DPS_PER_LSB  0.005f      /* como en rusEFI can_rx.cpp */
+#define MM510_ACC_G_PER_LSB     0.0001274f
+#define CAN_ID_E46_ABS          0x1F0U  /* rusEFI: CAN VSS = BMW e46 */
+#define TELEMETRY_VSS_MS        50U
+
+/* Velocidad que transmite rusEFI (Enable verbose CAN TX, base 0x200 por
+ * defecto): trama "Speeds" = base + 1, byte 6 = km/h (uint8). */
+#ifndef ECU_SPEED_CAN_ID
+#define ECU_SPEED_CAN_ID        0x201U
+#endif
+#define ECU_SPEED_BYTE          6U
+#define ECU_SPEED_TIMEOUT_MS    500U
+#define GPS_SPEED_TIMEOUT_MS    1500U
+
+#define TELEMETRY_ATTITUDE_DIV  2U      /* ATTITUDE cada 2 muestras = 50 Hz */
+
+/*
+ * Montaje de la placa: que eje del BMI088 (con signo) apunta a cada eje del
+ * vehiculo (X adelante, Y izquierda, Z arriba). 1 = X, 2 = Y, 3 = Z del sensor;
+ * negativo invierte. Por defecto: placa plana, X del sensor hacia adelante.
+ * Ejemplo: X del sensor hacia atras y Z arriba -> X = -1, Y = -2, Z = 3.
+ * Afecta a MM5.10 y ATTITUDE; 0x100/0x101 van siempre en ejes del sensor.
+ */
+#ifndef IMU_MOUNT_X
+#define IMU_MOUNT_X             1
+#endif
+#ifndef IMU_MOUNT_Y
+#define IMU_MOUNT_Y             2
+#endif
+#ifndef IMU_MOUNT_Z
+#define IMU_MOUNT_Z             3
+#endif
+
+typedef enum {
+    SPEED_SRC_NONE = 0,
+    SPEED_SRC_ECU  = 1,     /* rusEFI (0x201) */
+    SPEED_SRC_GPS  = 2,
+} speed_source_t;
 
 /* Version del formato de tramas, va en STATUS. Subirla si cambia el formato. */
-#define CAN_PROTOCOL_VERSION    1U
+#define CAN_PROTOCOL_VERSION    2U
 
 #define TELEMETRY_STATUS_MS     1000U
 #define TELEMETRY_GPS_POLL_MS   20U     /* cada cuanto se pregunta si hay fix nuevo */
@@ -83,6 +148,16 @@ typedef struct {
  * Se llama desde el lazo principal, no desde una interrupcion.
  */
 bool telemetry_gps_get(telemetry_gps_t *out);
+
+/** Ultima inclinacion calculada (para SWO / Live Watch). */
+typedef struct {
+    float roll_deg;         /* + = inclinada a la derecha */
+    float pitch_deg;        /* + = nariz arriba */
+    float speed_kmh;        /* velocidad usada en el calculo */
+    speed_source_t speed_src;
+} telemetry_attitude_t;
+
+extern volatile telemetry_attitude_t telemetry_attitude;
 
 /** Arranca el CAN. Devuelve false si fallo (el resto sigue funcionando). */
 bool telemetry_init(void);

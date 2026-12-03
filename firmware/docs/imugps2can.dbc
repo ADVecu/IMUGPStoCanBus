@@ -4,7 +4,7 @@ NS_ :
 
 BS_:
 
-BU_: IMUGPS2CAN
+BU_: IMUGPS2CAN RUSEFI
 
 BO_ 256 IMU_ACCEL: 8 IMUGPS2CAN
  SG_ AccX : 0|16@1- (0.001,0) [-32.768|32.767] "g" Vector__XXX
@@ -57,6 +57,35 @@ BO_ 275 GPS_TIME: 8 IMUGPS2CAN
  SG_ Second : 40|8@1+ (1,0) [0|60] "" Vector__XXX
  SG_ Millisecond : 48|16@1+ (1,0) [0|999] "ms" Vector__XXX
 
+BO_ 259 ATTITUDE: 8 IMUGPS2CAN
+ SG_ Roll : 0|16@1- (0.01,0) [-180|180] "deg" Vector__XXX
+ SG_ Pitch : 16|16@1- (0.01,0) [-90|90] "deg" Vector__XXX
+ SG_ SpeedUsed : 32|16@1+ (0.01,0) [0|655.35] "km/h" Vector__XXX
+ SG_ SpeedSource : 48|8@1+ (1,0) [0|2] "" Vector__XXX
+ SG_ AttitudeCounter : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 372 MM510_YAW_Y: 8 IMUGPS2CAN
+ SG_ Mm510YawRate : 0|16@1+ (0.005,-163.84) [-163.84|163.835] "deg/s" Vector__XXX
+ SG_ Mm510AccY : 32|16@1+ (0.0001274,-4.1746432) [-4.1746432|4.1745158] "g" Vector__XXX
+
+BO_ 376 MM510_ROLL_X: 8 IMUGPS2CAN
+ SG_ Mm510RollRate : 0|16@1+ (0.005,-163.84) [-163.84|163.835] "deg/s" Vector__XXX
+ SG_ Mm510AccX : 32|16@1+ (0.0001274,-4.1746432) [-4.1746432|4.1745158] "g" Vector__XXX
+
+BO_ 380 MM510_Z: 8 IMUGPS2CAN
+ SG_ Mm510PitchRate : 0|16@1+ (0.005,-163.84) [-163.84|163.835] "deg/s" Vector__XXX
+ SG_ Mm510AccZ : 32|16@1+ (0.0001274,-4.1746432) [-4.1746432|4.1745158] "g" Vector__XXX
+
+BO_ 496 E46_ABS_SPEED: 8 IMUGPS2CAN
+ SG_ WheelSpeedFL : 0|16@1+ (0.0625,0) [0|4095.9375] "km/h" Vector__XXX
+ SG_ WheelSpeedFR : 16|16@1+ (0.0625,0) [0|4095.9375] "km/h" Vector__XXX
+ SG_ WheelSpeedRL : 32|16@1+ (0.0625,0) [0|4095.9375] "km/h" Vector__XXX
+ SG_ WheelSpeedRR : 48|16@1+ (0.0625,0) [0|4095.9375] "km/h" Vector__XXX
+
+BO_ 513 RUSEFI_SPEEDS: 8 RUSEFI
+ SG_ RusefiRpm : 0|16@1+ (1,0) [0|65535] "rpm" Vector__XXX
+ SG_ RusefiVss : 48|8@1+ (1,0) [0|255] "km/h" Vector__XXX
+
 CM_ BO_ 256 "Aceleracion de la IMU BMI088, 100 Hz";
 CM_ BO_ 257 "Giro y temperatura de la IMU BMI088, 100 Hz";
 CM_ BO_ 258 "Estado del modulo, 1 Hz";
@@ -65,8 +94,15 @@ CM_ BO_ 273 "Velocidad, rumbo y altitud GPS, en cada fix";
 CM_ BO_ 274 "Calidad del fix GPS, en cada fix";
 CM_ BO_ 275 "Fecha y hora UTC del GPS, en cada fix";
 CM_ SG_ 274 Hdop "0xFFFF = desconocido";
+CM_ BO_ 259 "Inclinacion (roll + derecha) y pitch (+ nariz arriba) calculados, 50 Hz";
+CM_ BO_ 372 "Formato Bosch MM5.10 para rusEFI (imuType = MM5.10), 100 Hz";
+CM_ BO_ 376 "Formato Bosch MM5.10 para rusEFI, 100 Hz. RollRate no lo lee rusEFI";
+CM_ BO_ 380 "Formato Bosch MM5.10 para rusEFI, 100 Hz. PitchRate no lo lee rusEFI";
+CM_ BO_ 496 "Velocidad GPS en formato BMW E46 ABS para rusEFI (CAN VSS = BMW e46), 20 Hz, solo con fix";
+CM_ BO_ 513 "Trama Speeds del broadcast de rusEFI (base 0x200 + 1), la lee el modulo";
 
 VAL_ 256 ImuStatus 0 "OK" 1 "ERR_SPI" 2 "ERR_ACC_ID" 3 "ERR_GYR_ID" 4 "ERR_ACC_CONFIG" 5 "ERR_GYR_CONFIG" ;
 VAL_ 258 StatusImuStatus 0 "OK" 1 "ERR_SPI" 2 "ERR_ACC_ID" 3 "ERR_GYR_ID" 4 "ERR_ACC_CONFIG" 5 "ERR_GYR_CONFIG" ;
 VAL_ 274 FixQuality 0 "Sin fix" 1 "GPS" 2 "DGPS" 4 "RTK fijo" 5 "RTK flotante" 6 "Estimado" ;
 VAL_ 274 FixType 0 "Desconocido" 1 "Sin fix" 2 "2D" 3 "3D" ;
+VAL_ 259 SpeedSource 0 "Ninguna" 1 "rusEFI" 2 "GPS" ;

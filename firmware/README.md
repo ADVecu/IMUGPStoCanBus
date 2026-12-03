@@ -3,8 +3,8 @@
 Firmware para el modulo que lee la IMU de la placa (BMI088) y un GPS por serie,
 y envia los datos por CAN.
 
-**Estado actual:** paso 4, los datos de la IMU BMI088 y del GPS salen por CAN a
-500 kbit/s (con salida por SWO).
+**Estado actual:** paso 5, IMU y GPS por CAN a 500 kbit/s, compatibles con rusEFI
+(IMU MM5.10 y velocidad E46), con angulo de inclinacion calculado (con salida por SWO).
 
 ## Hardware (segun el proyecto KiCad)
 
@@ -91,10 +91,11 @@ como basura con 72 MHz configurado: la primera linea de SWO dice el SYSCLK real.
 
 ## GPS (Ebyte E108-GN03G-485)
 
-El GPS se recibe por USART2 a **9600 8N1** (valor de fabrica del modulo, 1 Hz).
-El DMA copia los bytes a un buffer circular de 1 KB y `gps_poll()`, llamado
+El GPS se recibe por USART2. El modulo viene de fabrica a 9600 8N1 y 1 Hz; el
+firmware lo pasa a **115200 y 10 Hz** al arrancar (ver *rusEFI e inclinacion*).
+El DMA copia los bytes a un buffer circular de 2 KB y `gps_poll()`, llamado
 desde el bucle principal, los pasa por el parser NMEA. No usa interrupciones ni
-bloquea; el bucle puede atrasarse hasta ~1 s sin perder datos.
+bloquea (salvo ~150 ms al configurar el GPS al arrancar).
 
 ### Conexion
 
@@ -146,7 +147,10 @@ GPS: sin datos en USART2 (0 sentencias, 0 checksum malos)
 
 - `sin datos en USART2`: no llega nada. Revisar alimentacion del GPS, los
   jumpers JP2/JP3 y si A/B estan invertidos (en RS-485 invertir verde/blanco).
-- Muchos `checksum malos`: baudios distintos de 9600, o A/B invertidos.
+- Muchos `checksum malos`: A/B invertidos, o baudrate equivocado (normal
+  durante el primer segundo, mientras detecta 115200 o 9600).
+- Por SWO al arrancar: `GPS: recibiendo a 115200 baudios` (ya configurado) o
+  `GPS: configurando...` seguido de `GPS: configuracion OK`.
 - `sin fix`: llegan datos pero aun no hay posicion (en exteriores tarda ~30 s
   en frio). La hora UTC suele aparecer antes que la posicion.
 
@@ -155,9 +159,8 @@ En Live Watch: `gps_nmea.data` y `gps_nmea.stats`.
 ### Comandos al modulo (opcional)
 
 `gps_send_command()` agrega `$`, checksum y CRLF. Ejemplos del manual:
-`PCAS02,200` (5 Hz), `PCAS01,5` (115200 baudios; luego compilar con
-`GPS_BAUD=115200`), `PCAS04,7` (GPS+BDS+GLONASS). Por defecto el firmware no
-cambia nada del modulo. En RS-485 el bus es half-duplex y el GPS transmite
+`PCAS02,200` (5 Hz), `PCAS04,7` (GPS+BDS+GLONASS). La autoconfiguracion ya
+manda `PCAS03`, `PCAS01`, `PCAS02` y `PCAS00` (ver `gps.h`). En RS-485 el bus es half-duplex y el GPS transmite
 cuando quiere, asi que un comando puede chocar con una sentencia: reenviarlo
 si no surte efecto.
 
@@ -194,6 +197,40 @@ PCAN-View, BusMaster, etc.
 - **SWO:** al arrancar sale una linea `CAN: 500000 bit/s, prescaler 4, 18 tq, muestreo 88 %`.
 - **Live Watch:** `can_bus_stats` tiene las tramas enviadas (`tx_ok`), descartadas
   (`tx_dropped`, sube si nadie hace ACK) y los contadores de error del bxCAN.
+
+## rusEFI e inclinacion
+
+Detalle de las tramas en [`docs/can_protocol.md`](docs/can_protocol.md).
+
+En rusEFI (TunerStudio):
+
+- **IMU:** *CAN > Inertia Measurement Unit* = **MM5.10**. Quedan en el datalog
+  `accelerationLat/Lon/Vert` y `gyroYaw` (gauges "Acceleration" y "Gyro").
+- **Velocidad GPS:** *Vehicle speed sensor > Enable CAN VSS* y tipo **BMW e46**.
+  rusEFI la redondea a km/h enteros. Solo llega con fix del GPS.
+- **Para que el modulo use la velocidad de rusEFI** (por ejemplo si tiene sensor
+  de rueda): *CAN > Enable verbose CAN TX* con base 0x200 (por defecto). Si no
+  llega, el modulo usa la del GPS.
+- No activar las emulaciones de tablero Honda, Mazda ni VAG MQB (usan IDs que
+  chocan).
+
+**Inclinacion:** trama `0x103` (roll y pitch en 0.01 grados) para el dash. Se
+calcula con giroscopio + acelerometro + velocidad. Montaje por defecto: placa
+plana con la X del BMI088 hacia adelante; si va distinta cambiar
+`IMU_MOUNT_X/Y/Z` en `Core/Inc/telemetry.h`. Prueba rapida: con la moto parada
+y derecha debe dar ~0; apoyada en la pata lateral, unos -10 a -15 grados (a la
+izquierda). Por SWO sale cada segundo una linea `INCL: roll ... pitch ...` con
+la velocidad usada y su fuente.
+
+**GPS a 10 Hz:** al arrancar el firmware configura el E108 a 115200 baudios,
+10 Hz y solo GGA/GSA/RMC (si ya esta configurado, lo detecta y no hace nada).
+Desactivar con `GPS_AUTOCONFIG 0` en `gps.h`.
+
+Pruebas del calculo en el PC:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_attitude.c Core/Src/attitude.c -lm -o test_att && ./test_att
+```
 
 ## Compilar
 

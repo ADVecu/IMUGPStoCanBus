@@ -6,6 +6,8 @@
 #include "board.h"
 #include "main.h"
 
+#include <stddef.h>
+
 static CAN_HandleTypeDef hcan;
 static bool can_ready;
 
@@ -84,15 +86,10 @@ bool can_bus_init(void)
         return false;
     }
 
-    /* Un filtro que deja pasar todo al FIFO0. No se leen tramas todavia, pero
-     * el bxCAN necesita al menos un filtro activo para recibir. */
-    CAN_FilterTypeDef f = {0};
-    f.FilterBank           = 0;
-    f.FilterMode           = CAN_FILTERMODE_IDMASK;
-    f.FilterScale          = CAN_FILTERSCALE_32BIT;
-    f.FilterFIFOAssignment = CAN_RX_FIFO0;
-    f.FilterActivation     = ENABLE;
-    if (HAL_CAN_ConfigFilter(&hcan, &f) != HAL_OK) {
+    /* El bxCAN necesita un filtro configurado; arranca sin aceptar nada
+     * (lista con el ID 0 de tipo RTR, que nadie manda). can_bus_set_rx_ids()
+     * lo cambia. */
+    if (!can_bus_set_rx_ids(NULL, 0)) {
         return false;
     }
 
@@ -143,6 +140,50 @@ bool can_bus_send(uint16_t std_id, const uint8_t *data, uint8_t len)
         return false;
     }
     can_bus_stats.tx_ok++;
+    return true;
+}
+
+bool can_bus_set_rx_ids(const uint16_t *ids, uint8_t n)
+{
+    /* Modo lista de 16 bits: 4 IDs por banco. Formato de cada registro de
+     * 16 bits: STDID[10:0] << 5 | RTR << 4 | IDE << 3 | EXTID[17:15]. */
+    uint16_t r[4];
+    for (uint8_t i = 0; i < 4U; i++) {
+        if (i < n) {
+            r[i] = (uint16_t)((ids[i] & 0x7FFU) << 5);
+        } else {
+            r[i] = (uint16_t)(1U << 4);     /* ID 0 RTR: no se usa */
+        }
+    }
+    CAN_FilterTypeDef f = {0};
+    f.FilterBank           = 0;
+    f.FilterMode           = CAN_FILTERMODE_IDLIST;
+    f.FilterScale          = CAN_FILTERSCALE_16BIT;
+    f.FilterIdLow          = r[0];
+    f.FilterMaskIdLow      = r[1];
+    f.FilterIdHigh         = r[2];
+    f.FilterMaskIdHigh     = r[3];
+    f.FilterFIFOAssignment = CAN_RX_FIFO0;
+    f.FilterActivation     = ENABLE;
+    return HAL_CAN_ConfigFilter(&hcan, &f) == HAL_OK;
+}
+
+bool can_bus_receive(uint16_t *std_id, uint8_t *data, uint8_t *len)
+{
+    CAN_RxHeaderTypeDef h;
+
+    if (!can_ready || HAL_CAN_GetRxFifoFillLevel(&hcan, CAN_RX_FIFO0) == 0U) {
+        return false;
+    }
+    if (HAL_CAN_GetRxMessage(&hcan, CAN_RX_FIFO0, &h, data) != HAL_OK) {
+        return false;
+    }
+    if (h.IDE != CAN_ID_STD || h.RTR != CAN_RTR_DATA) {
+        return false;
+    }
+    *std_id = (uint16_t)h.StdId;
+    *len = (uint8_t)h.DLC;
+    can_bus_stats.rx_ok++;
     return true;
 }
 

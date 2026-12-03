@@ -7,7 +7,8 @@
  * por el parser NMEA. No usa interrupciones.
  *
  * Valores de fabrica del modulo (manual E108-GN03 v1.3): 9600 8N1, 1 Hz,
- * NMEA 0183 v4.1 con GGA, GLL, GSA, GSV, RMC, VTG...
+ * NMEA 0183 v4.1 con GGA, GLL, GSA, GSV, RMC, VTG... El firmware lo pasa a
+ * 115200 y 10 Hz al arrancar (ver GPS_AUTOCONFIG).
  *
  * Uso:
  *     gps_init();
@@ -25,8 +26,24 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifndef GPS_BAUD
-#define GPS_BAUD            9600U   /* de fabrica; cambiar con $PCAS01 */
+/*
+ * Autoconfiguracion al arrancar (GPS_AUTOCONFIG = 1):
+ *   1. Escucha a GPS_RUN_BAUD. Si llegan sentencias validas, listo.
+ *   2. Si no, escucha a 9600 (fabrica). Cuando el GPS termina una rafaga le
+ *      manda: solo GGA, GSA y RMC ($PCAS03), 115200 baudios ($PCAS01),
+ *      GPS_RATE_MS ($PCAS02) y guardar ($PCAS00).
+ *   3. Confirma a GPS_RUN_BAUD. Hasta 3 intentos; si no, se queda a 9600.
+ * Si en marcha se dejan de recibir datos 3 s, vuelve a empezar (el GPS pudo
+ * reiniciarse y perder la configuracion). No bloquea salvo ~150 ms al enviar.
+ */
+#ifndef GPS_AUTOCONFIG
+#define GPS_AUTOCONFIG      1
+#endif
+#define GPS_FACTORY_BAUD    9600U
+#define GPS_RUN_BAUD        115200U
+#define GPS_PCAS01_CODE     5U      /* 5 = 115200 en $PCAS01 */
+#ifndef GPS_RATE_MS
+#define GPS_RATE_MS         100U    /* 100 ms = 10 Hz (el maximo del E108) */
 #endif
 
 /* Si no llega ningun byte en este tiempo, gps_link_ok() devuelve false. */
@@ -44,12 +61,15 @@ void gps_poll(void);
  */
 bool gps_get_data(gps_data_t *out);
 
-/** true si llegaron bytes del GPS en los ultimos GPS_LINK_TIMEOUT_MS. */
+/** Baudrate actual de la USART2 (para diagnostico). */
+uint32_t gps_baud(void);
+
+/** true si el GPS esta configurado y llegaron bytes en los ultimos GPS_LINK_TIMEOUT_MS. */
 bool gps_link_ok(void);
 
 /**
  * Sube en 1 con cada RMC recibido, es decir una vez por ciclo de posicion
- * (1 Hz de fabrica). Sirve para saber si hay un dato nuevo.
+ * (10 Hz con la autoconfiguracion). Sirve para saber si hay un dato nuevo.
  */
 uint32_t gps_update_count(void);
 

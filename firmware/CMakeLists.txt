@@ -41,9 +41,10 @@ add_executable(${PROJECT_NAME}
     Core/Src/gps_telemetry.c
     Core/Src/can_bus.c
     Core/Src/telemetry.c
+    Core/Src/attitude.c
     Core/Src/main.c)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal)
+target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal m)
 target_compile_options(${PROJECT_NAME} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Werror>)
 target_link_options(${PROJECT_NAME} PRIVATE
     -T${LINKER_SCRIPT}

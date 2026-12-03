@@ -1,6 +1,6 @@
 # Protocolo CAN de IMUGPStoCAN
 
-Version del protocolo: **1** (va en el byte 0 de `STATUS`).
+Version del protocolo: **2** (va en el byte 0 de `STATUS`).
 
 | Parametro | Valor por defecto | Donde se cambia |
 |---|---|---|
@@ -28,9 +28,19 @@ la base `0x100`; si se cambia `CAN_BASE_ID` hay que cambiar los IDs del DBC.
 | `0x111` | GPS_VELOCITY | en cada fix | Velocidad, rumbo, altitud |
 | `0x112` | GPS_STATUS | en cada fix | Calidad del fix, satelites, HDOP, contador |
 | `0x113` | GPS_TIME | en cada fix | Fecha y hora UTC |
+| `0x103` | ATTITUDE | 20 ms (50 Hz) | Inclinacion y pitch calculados, velocidad usada |
+| `0x174` | MM5.10 YAW_Y | 10 ms | Para rusEFI: yaw rate, aceleracion lateral |
+| `0x178` | MM5.10 ROLL_X | 10 ms | Para rusEFI: aceleracion longitudinal |
+| `0x17C` | MM5.10 Z | 10 ms | Para rusEFI: aceleracion vertical |
+| `0x1F0` | E46 ABS | 50 ms, solo con fix | Para rusEFI: velocidad GPS como velocidad de ruedas |
+| `0x201` | (lo manda rusEFI) | | El modulo lee la velocidad del vehiculo del byte 6 |
 
-Carga del bus a 500 kbit/s: unas 200 tramas/s de IMU + 4 tramas por fix de GPS
-(40/s a 10 Hz), menos del 15 %.
+`0x174`-`0x1F0` tienen ID fijo (no dependen de `CAN_BASE_ID`) porque son los que
+espera rusEFI. Se desactivan con `TELEMETRY_RUSEFI_IMU` / `TELEMETRY_RUSEFI_VSS`
+y las `0x100`/`0x101` con `TELEMETRY_RAW_IMU` (en `telemetry.h`).
+
+Carga del bus a 500 kbit/s: ~550 tramas/s (IMU, MM5.10, ATTITUDE) + 4 por fix de
+GPS (40/s a 10 Hz) + 20/s de E46, unos 80 kbit/s (~16 %).
 
 Las tramas de GPS solo se envian si hay modulo GPS en el firmware y ha llegado
 un dato nuevo. Si no hay modulo GPS, `STATUS.GpsPresent` = 0.
@@ -132,6 +142,64 @@ FixQuality = 0; en ese caso no usar la posicion.
 | 6-7 | Millisecond | uint16 | 0-999 |
 
 Validos solo si los bits TimeValid / DateValid de GPS_STATUS estan en 1.
+
+### 0x103 ATTITUDE (50 Hz)
+
+| Bytes | Senal | Tipo | Escala | Unidad |
+|---|---|---|---|---|
+| 0-1 | Roll | int16 | 0.01 | grados, + = inclinada a la derecha |
+| 2-3 | Pitch | int16 | 0.01 | grados, + = nariz arriba (wheelie) |
+| 4-5 | SpeedUsed | uint16 | 0.01 | km/h usada en el calculo |
+| 6 | SpeedSource | uint8 | | 0 ninguna, 1 rusEFI (0x201), 2 GPS |
+| 7 | AttitudeCounter | uint8 | | sube en 1 con cada trama |
+
+Calculado en el modulo (ver `Core/Inc/attitude.h`): giroscopio integrado y
+corregido hacia `atan(v * yaw_rate / g)` en marcha, o hacia la gravedad si la moto
+va parada o sin velocidad. Sin velocidad (SpeedSource = 0) el valor en curvas
+largas tiende a 0: no es confiable. Velocidad: la de rusEFI si llego en los
+ultimos 500 ms, si no la del GPS con fix.
+
+## Compatibilidad con rusEFI
+
+### IMU: tramas Bosch MM5.10 (`imuType` = MM5.10)
+
+Las lee `can_rx.cpp` de rusEFI. Cada valor es uint16 little-endian con offset
+0x8000 (0x8000 = 0). Ejes del vehiculo (X adelante, Y izquierda, Z arriba),
+segun `IMU_MOUNT_X/Y/Z` en `telemetry.h`.
+
+| ID | Bytes 0-1 | Bytes 4-5 |
+|---|---|---|
+| `0x174` | yaw rate (giro Z), 0.005 grados/s por bit (+-163 grados/s) | aceleracion Y (lateral), 0.0001274 g por bit (+-4.17 g) |
+| `0x178` | roll rate (giro X; rusEFI no lo lee) | aceleracion X (longitudinal) |
+| `0x17C` | pitch rate (giro Y; rusEFI no lo lee) | aceleracion Z (vertical) |
+
+Bytes 2-3 = 0x8000 y 6-7 = 0 (rusEFI no los usa). En rusEFI quedan en
+`accelerationLat`, `accelerationLon`, `accelerationVert` y `gyroYaw`: gauges,
+datalog y Lua (`getOutput("accelerationLat")`). rusEFI no los usa para ningun
+control. Se ignoran si `useSpiImu` esta activado. La opcion "VAG" de rusEFI no
+hace nada (el codigo esta comentado).
+
+### Velocidad: BMW E46 ABS `0x1F0` (CAN VSS = BMW e46)
+
+Las 4 "ruedas" llevan la velocidad del GPS: uint16 little-endian, km/h x 16.
+rusEFI promedia las traseras (bytes 4-7) y la redondea a km/h enteros
+(`processBMW_e46`); si pasan 500 ms sin trama la marca invalida. Solo se manda
+con fix. En rusEFI: *Enable CAN VSS*, tipo *BMW e46* (y *CAN VSS scaling* = 1).
+
+### Velocidad de rusEFI: `0x201`
+
+Con *Enable verbose CAN TX* (base 0x200 por defecto), rusEFI manda la trama
+"Speeds" en base + 1: bytes 0-1 RPM, byte 6 velocidad del vehiculo en km/h. El
+modulo la usa para el calculo de inclinacion si llego en los ultimos 500 ms. Si
+la velocidad de rusEFI viene de nuestro propio E46, el modulo recibe de vuelta la
+misma velocidad GPS: no pasa nada.
+
+### IDs que rusEFI tambien usa
+
+Con la configuracion por defecto no hay choques. Solo chocarian estas opciones de
+rusEFI (ninguna aplica a una moto): tablero *VAG MQB* (manda `0x107`), tablero o
+*CAN VSS* *Honda* (`0x17C`), tablero *Mazda* (manda `0x201` con otro formato).
+Wideband AEM/rusEFI usan `0x180`-`0x19F`, TunerStudio por CAN `0x710`/`0x720`.
 
 ## Ejemplo de decodificacion
 
