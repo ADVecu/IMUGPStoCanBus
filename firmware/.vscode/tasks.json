@@ -2,11 +2,32 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Configurar (Debug)",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "Debug"
+      ],
+      "problemMatcher": []
+    },
+    {
       "label": "Compilar (Debug)",
       "type": "shell",
-      "command": "cmake --preset Debug && cmake --build --preset Debug",
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": ["$gcc"]
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "Debug"
+      ],
+      "dependsOn": "Configurar (Debug)",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
     },
     {
       "label": "Grabar con ST-Link (STM32CubeProgrammer)",
