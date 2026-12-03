@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Depurar (ST-Link + OpenOCD)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/Debug/imugps2can.elf",
+      "configFiles": ["interface/stlink.cfg", "target/stm32f3x.cfg"],
+      "runToEntryPoint": "main",
+      "preLaunchTask": "Compilar (Debug)"
+    },
+    {
+      "name": "Depurar (ST-Link GDB server de ST)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "stlink",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/Debug/imugps2can.elf",
+      "device": "STM32F303K8",
+      "runToEntryPoint": "main",
+      "preLaunchTask": "Compilar (Debug)"
+    }
+  ]
+}

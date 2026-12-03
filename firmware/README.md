@@ -73,6 +73,22 @@ En el STM32F303K8 el bootloader escucha en USART1 (PA9/PA10) y USART2 (PA2/PA3).
 PA9/PA10 son los LEDs verde y azul, asi que hay que usar USART2 a traves de los
 pines del GPS (JP2/JP3 en modo TTL).
 
+## VS Code
+
+Abrir la carpeta `firmware/` (no la raiz del repo) en VS Code e instalar las
+extensiones recomendadas (CMake Tools, C/C++, Cortex-Debug).
+
+- **Compilar:** `Ctrl+Shift+B`.
+- **Grabar:** `Terminal > Run Task...` y elegir *Grabar con ST-Link (STM32CubeProgrammer)*
+  u *(OpenOCD)*. Compila antes de grabar.
+- **Depurar:** `F5`, con *Depurar (ST-Link + OpenOCD)* o *Depurar (ST-Link GDB server de ST)*.
+  La segunda usa el `ST-LINK_gdbserver` que traen STM32CubeIDE y STM32CubeCLT.
+
+Las herramientas (`arm-none-eabi-gcc`, `cmake`, `ninja`, y `STM32_Programmer_CLI` u
+`openocd`) tienen que estar en el PATH. La forma mas simple en Windows es instalar
+**STM32CubeCLT** de ST, que trae el compilador, CMake, Ninja, el programador y el
+GDB server.
+
 ## Estructura
 
 ```
