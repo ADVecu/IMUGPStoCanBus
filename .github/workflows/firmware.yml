@@ -1,0 +1,27 @@
+name: firmware
+
+on:
+  push:
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build cmake
+      - name: Compilar
+        working-directory: firmware
+        run: |
+          cmake --preset Release
+          cmake --build --preset Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imugps2can-firmware
+          path: |
+            firmware/build/Release/imugps2can.elf
+            firmware/build/Release/imugps2can.hex
+            firmware/build/Release/imugps2can.bin
