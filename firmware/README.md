@@ -3,7 +3,7 @@
 Firmware para el modulo que lee la IMU de la placa (BMI088) y un GPS por serie,
 y envia los datos por CAN.
 
-**Estado actual:** paso 2, lectura de la IMU BMI088 por SPI1 (con salida por SWO).
+**Estado actual:** paso 3, IMU BMI088 por SPI1 y GPS por USART2 (con salida por SWO).
 
 ## Hardware (segun el proyecto KiCad)
 
@@ -12,7 +12,7 @@ y envia los datos por CAN.
 | MCU | U2 STM32F303K8T6 (Cortex-M4F, 64 KB flash, 12 KB RAM, LQFP32) | |
 | Reloj | Y1 cristal 8 MHz | PF0 / PF1 (HSE), SYSCLK 72 MHz |
 | IMU | U6 Bosch BMI088 | SPI1: SCK PA5, MISO PA6, MOSI PA7, CS acel PA4, CS giro PB0, INT acel PB1, INT giro PA0 |
-| GPS | por J1 (TTL directo o RS-485 con U4 SN65HVD1781, segun JP2/JP3) | USART2: TX PA2, RX PA3, DIR RS-485 PA1 |
+| GPS | Ebyte E108-GN03G-485 por J1 (RS-485 con U4 SN65HVD1781, o TTL directo, segun JP2/JP3) | USART2: TX PA2, RX PA3, DIR RS-485 PA1 |
 | CAN | U5 TJA1051T/3, terminacion R9 120 ohm | bxCAN: RX PA11, TX PA12 |
 | Depuracion | J2 Tag-Connect TC2030-NL | SWDIO PA13, SWCLK PA14, SWO PB3, NRST |
 
@@ -87,6 +87,85 @@ Al arrancar tambien sale una linea con los ID leidos de los dos chips.
 
 Si el cristal de 8 MHz no arranca, el reloj cae a 64 MHz y el SWO se veria
 como basura con 72 MHz configurado: la primera linea de SWO dice el SYSCLK real.
+
+## GPS (Ebyte E108-GN03G-485)
+
+El GPS se recibe por USART2 a **9600 8N1** (valor de fabrica del modulo, 1 Hz).
+El DMA copia los bytes a un buffer circular de 1 KB y `gps_poll()`, llamado
+desde el bucle principal, los pasa por el parser NMEA. No usa interrupciones ni
+bloquea; el bucle puede atrasarse hasta ~1 s sin perder datos.
+
+### Conexion
+
+Cable del modulo -> J1:
+
+| Cable E108-GN03G-485 | Senal | J1 |
+|---|---|---|
+| Rojo | VCC (2.7 a 5.5 V) | alimentacion |
+| Verde | TXD/A (RS-485 A) | pin 8 `GPS_A` |
+| Blanco | RXD/B (RS-485 B) | pin 5 `GPS_B` |
+| Negro | GND | pin 7 GND |
+
+Jumpers en modo **RS-485**: JP2 une `GPS_A` con `RS485_A` y JP3 une `GPS_B`
+con `RS485_B` (para un GPS TTL serian `GPS_A`-`RxD` y `GPS_B`-`TxD`).
+PA1 (DIR de U4) queda en 0 = recibiendo; solo sube al enviar un comando al
+modulo con `gps_send_command()`.
+
+### Que se decodifica
+
+Con cualquier talker (`$GP`, `$GN`, `$BD`, `$GL`): RMC (hora, fecha, valido,
+posicion, velocidad, rumbo), GGA (calidad del fix, satelites, HDOP, altitud),
+GSA (sin fix / 2D / 3D) y VTG. Las sentencias con checksum malo se descartan.
+Todo en enteros:
+
+| Campo de `gps_data_t` | Unidad |
+|---|---|
+| `lat_e7`, `lon_e7` | grados x 1e7 (negativo = sur / oeste) |
+| `alt_cm` | cm sobre el nivel del mar |
+| `speed_mm_s` | mm/s |
+| `course_cdeg` | centesimas de grado |
+| `hdop_x100` | HDOP x 100 (0xFFFF = desconocido) |
+| `fix_quality` / `fix_type` / `satellites` | GGA / GSA (1, 2 o 3 = 3D) / GGA |
+| `hour` ... `year` | UTC |
+
+API (`Core/Inc/gps.h`): `gps_init()`, `gps_poll()`, `gps_get_data(&g)` (true si
+hay fix valido), `gps_link_ok()` (llegan bytes en los ultimos 2 s),
+`gps_update_count()`, `gps_get_stats()` y `gps_send_command("PCAS02,200")`.
+`gps_telemetry.c` le entrega estos datos al modulo CAN (`telemetry_gps_get()`).
+
+### Ver el GPS por SWO
+
+Cada segundo sale una linea, intercalada con las de la IMU:
+
+```
+GPS: FIX q1 3D sat 9 hdop 85 lat 4.8020567 lon -75.6927967 alt 145230 cm vel 132 mm/s rumbo 33562 cdeg 22:05:00 03/12/2026
+GPS: sin fix q0 0D sat 0 hdop 9999 lat 0.0000000 lon 0.0000000 alt 0 cm ...
+GPS: sin datos en USART2 (0 sentencias, 0 checksum malos)
+```
+
+- `sin datos en USART2`: no llega nada. Revisar alimentacion del GPS, los
+  jumpers JP2/JP3 y si A/B estan invertidos (en RS-485 invertir verde/blanco).
+- Muchos `checksum malos`: baudios distintos de 9600, o A/B invertidos.
+- `sin fix`: llegan datos pero aun no hay posicion (en exteriores tarda ~30 s
+  en frio). La hora UTC suele aparecer antes que la posicion.
+
+En Live Watch: `gps_nmea.data` y `gps_nmea.stats`.
+
+### Comandos al modulo (opcional)
+
+`gps_send_command()` agrega `$`, checksum y CRLF. Ejemplos del manual:
+`PCAS02,200` (5 Hz), `PCAS01,5` (115200 baudios; luego compilar con
+`GPS_BAUD=115200`), `PCAS04,7` (GPS+BDS+GLONASS). Por defecto el firmware no
+cambia nada del modulo. En RS-485 el bus es half-duplex y el GPS transmite
+cuando quiere, asi que un comando puede chocar con una sentencia: reenviarlo
+si no surte efecto.
+
+### Prueba del parser en el PC
+
+```sh
+cd firmware
+cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_gps_nmea.c Core/Src/gps_nmea.c -o test_gps && ./test_gps
+```
 
 ## Compilar
 
