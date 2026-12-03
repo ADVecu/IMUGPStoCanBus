@@ -1,0 +1,76 @@
+{
+  "board": "C:\\Users\\danie\\Documents\\PRO\\Hardware\\IMUGPStoCAN\\IMUGPStoCAN.kicad_pcb",
+  "timestamp": "2026-10-10T10:37:49",
+  "total_violations": 6,
+  "violation_counts": {
+    "lib_footprint_mismatch": 4,
+    "silk_over_copper": 2
+  },
+  "severity_counts": {
+    "error": 0,
+    "warning": 6,
+    "info": 0
+  },
+  "violations": [
+    {
+      "type": "lib_footprint_mismatch",
+      "severity": "warning",
+      "message": "Footprint 'SOT-323_SC-70' does not match copy in library 'Package_TO_SOT_SMD'",
+      "location": {
+        "x": 141.129999,
+        "y": 97.0575,
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "lib_footprint_mismatch",
+      "severity": "warning",
+      "message": "Footprint '776280-1' does not match copy in library 'SamacSys_Parts'",
+      "location": {
+        "x": 140.94,
+        "y": 75.07,
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "lib_footprint_mismatch",
+      "severity": "warning",
+      "message": "Footprint 'SOT-323_SC-70' does not match copy in library 'Package_TO_SOT_SMD'",
+      "location": {
+        "x": 130.394999,
+        "y": 96.9325,
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "lib_footprint_mismatch",
+      "severity": "warning",
+      "message": "Footprint 'D_SOD-123' does not match copy in library 'Diode_SMD'",
+      "location": {
+        "x": 156.197498,
+        "y": 95.6925,
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "silk_over_copper",
+      "severity": "warning",
+      "message": "Silkscreen clipped by solder mask",
+      "location": {
+        "x": 152.499998,
+        "y": 94.942499,
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "silk_over_copper",
+      "severity": "warning",
+      "message": "Silkscreen clipped by solder mask",
+      "location": {
+        "x": 137.829999,
+        "y": 110.95,
+        "unit": "mm"
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+** Drc report for IMUGPStoCAN.kicad_pcb **
+** Created on 2026-10-10T10:37:57 **
+** Report includes: Errors, Warnings **
+
+** Found 6 DRC violations **
+[lib_footprint_mismatch]: Footprint 'SOT-323_SC-70' does not match copy in library 'Package_TO_SOT_SMD'
+    Local override; warning
+    @(141.1300 mm, 97.0575 mm): Footprint D9
+[lib_footprint_mismatch]: Footprint '776280-1' does not match copy in library 'SamacSys_Parts'
+    Local override; warning
+    @(140.9400 mm, 75.0700 mm): Footprint J1
+[lib_footprint_mismatch]: Footprint 'SOT-323_SC-70' does not match copy in library 'Package_TO_SOT_SMD'
+    Local override; warning
+    @(130.3950 mm, 96.9325 mm): Footprint D8
+[lib_footprint_mismatch]: Footprint 'D_SOD-123' does not match copy in library 'Diode_SMD'
+    Local override; warning
+    @(156.1975 mm, 95.6925 mm): Footprint D2
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(152.5000 mm, 94.9425 mm): Circle of F2 on F.Silkscreen
+    @(152.5000 mm, 95.6925 mm): Pad 1 [Net-(D1-A1)] of F2 on F.Cu
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(137.8300 mm, 110.9500 mm): Polygon of U2 on F.Silkscreen
+    @(137.4100 mm, 110.0150 mm): Pad 1 [+3.3VA] of C8 on F.Cu
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - Footprint component type doesn't match footprint pads
+
+** End of Report **
