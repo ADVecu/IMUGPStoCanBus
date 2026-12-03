@@ -3,9 +3,10 @@
  * @brief   bxCAN del STM32F303K8 (PA11 RX / PA12 TX) con el transceptor U5 TJA1051T/3.
  *
  * Solo transmision, sin interrupciones: cada trama va a un mailbox libre del
- * bxCAN (hay 3). Si los 3 estan ocupados (bus desconectado o sin nadie que
- * haga ACK) la trama se descarta y se cuenta en can_bus_stats.tx_dropped, asi
- * el lazo principal nunca se bloquea.
+ * bxCAN (hay 3). Si los 3 estan ocupados se espera hasta 2 ms a que salga uno;
+ * si sigue sin haber (bus desconectado o sin nadie que haga ACK) la trama se
+ * descarta y se cuenta en can_bus_stats.tx_dropped, asi el lazo principal
+ * nunca se queda trabado.
  *
  * El transceptor no tiene pin de standby controlado por el MCU (S esta a GND,
  * siempre en modo normal) y la terminacion R9 de 120 ohm esta fija en la placa.
