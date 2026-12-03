@@ -31,7 +31,6 @@ static uint8_t rx_buf[RX_BUF_SIZE];
 static uint32_t rx_tail;
 static uint32_t last_rx_tick;
 static bool rx_seen;
-static uint32_t updates;
 
 /* Global (no static) para verlo en Live Watch: gps_nmea.data, gps_nmea.stats */
 gps_nmea_t gps_nmea;
@@ -63,7 +62,6 @@ void gps_init(void)
     gps_nmea_init(&gps_nmea);
     rx_tail = 0;
     rx_seen = false;
-    updates = 0;
 
     gpio_init();
 
@@ -106,9 +104,7 @@ void gps_poll(void)
         rx_seen = true;
     }
     while (rx_tail != head) {
-        if (gps_nmea_feed(&gps_nmea, (char)rx_buf[rx_tail])) {
-            updates++;
-        }
+        (void)gps_nmea_feed(&gps_nmea, (char)rx_buf[rx_tail]);
         rx_tail = (rx_tail + 1U) % RX_BUF_SIZE;
     }
 
@@ -129,7 +125,9 @@ bool gps_get_data(gps_data_t *out)
 
 uint32_t gps_update_count(void)
 {
-    return updates;
+    /* El E108 manda RMC al final de cada ciclo (despues de GGA y GSA), asi que
+     * contar RMC da un numero por posicion, con todos los campos ya al dia. */
+    return gps_nmea.stats.rmc;
 }
 
 const gps_nmea_stats_t *gps_get_stats(void)

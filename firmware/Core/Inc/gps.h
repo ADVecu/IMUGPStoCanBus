@@ -47,7 +47,10 @@ bool gps_get_data(gps_data_t *out);
 /** true si llegaron bytes del GPS en los ultimos GPS_LINK_TIMEOUT_MS. */
 bool gps_link_ok(void);
 
-/** Numero de sentencias RMC/GGA/GSA/VTG procesadas (cambia en cada dato nuevo). */
+/**
+ * Sube en 1 con cada RMC recibido, es decir una vez por ciclo de posicion
+ * (1 Hz de fabrica). Sirve para saber si hay un dato nuevo.
+ */
 uint32_t gps_update_count(void);
 
 /** Contadores del parser (sentencias, errores de checksum...). */

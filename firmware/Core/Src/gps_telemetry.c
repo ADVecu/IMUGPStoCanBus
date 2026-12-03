@@ -29,7 +29,8 @@ bool telemetry_gps_get(telemetry_gps_t *out)
     out->lat_e7       = g.lat_e7;
     out->lon_e7       = g.lon_e7;
     out->alt_mm       = g.alt_cm * 10;
-    out->speed_cms    = (g.speed_mm_s + 5U) / 10U;
+    uint32_t cms      = (g.speed_mm_s + 5U) / 10U;
+    out->speed_cms    = (cms > 0xFFFFU) ? 0xFFFFU : (uint16_t)cms;
     out->course_cdeg  = g.course_cdeg;
     out->time_valid   = g.time_valid;
     out->date_valid   = (g.day != 0U);
