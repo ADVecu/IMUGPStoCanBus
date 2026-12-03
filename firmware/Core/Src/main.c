@@ -1,6 +1,6 @@
 /**
  * @file    main.c
- * @brief   Firmware IMUGPStoCAN - paso 3: IMU BMI088 (U6) + GPS por USART2.
+ * @brief   Firmware IMUGPStoCAN - paso 4: IMU BMI088 y GPS enviados por CAN.
  *
  * El GPS (Ebyte E108-GN03G-485) se recibe por DMA sin bloquear (gps.c) y se
  * imprime una linea por SWO cada segundo. Ver README.
@@ -9,6 +9,10 @@
  * inicializa el BMI088. Lee acelerometro y giroscopio a 100 Hz y manda una
  * linea de texto por SWO cada 100 ms. Los datos tambien quedan en la variable
  * global `imu` para verlos con Live Watch en el depurador.
+ *
+ * Cada muestra de la IMU sale por CAN (500 kbit/s por defecto), junto con una
+ * trama de estado cada 1 s y las del GPS si hay modulo GPS. Formato en
+ * docs/can_protocol.md.
  *
  * LEDs:
  *   - VERDE parpadea (1 Hz)      -> IMU OK, leyendo.
@@ -28,6 +32,7 @@
 #include "gps.h"
 #include "led.h"
 #include "swo.h"
+#include "telemetry.h"
 
 #include <stdlib.h>
 
@@ -53,6 +58,7 @@ static void led_sweep(void);
 static void imu_run(void);
 static void show_error(bmi088_status_t st);
 static void gps_print(void);
+static void wait_ms(uint32_t ms);
 
 static const char *status_str(bmi088_status_t st)
 {
@@ -77,6 +83,7 @@ int main(void)
 
     swo_printf("\r\nIMUGPStoCAN - prueba BMI088, SYSCLK %lu Hz\r\n",
                (unsigned long)SystemCoreClock);
+    telemetry_init();
 
     for (;;) {
         uint8_t acc_id, gyr_id;
@@ -108,6 +115,16 @@ static void led_sweep(void)
     led_all(false);
 }
 
+/** Como HAL_Delay, pero sigue enviando el estado y el GPS por CAN. */
+static void wait_ms(uint32_t ms)
+{
+    uint32_t start = HAL_GetTick();
+    while (HAL_GetTick() - start < ms) {
+        gps_poll();
+        telemetry_poll(imu_status);
+    }
+}
+
 /** Muestra el error en los LEDs durante RETRY_MS. */
 static void show_error(bmi088_status_t st)
 {
@@ -115,17 +132,17 @@ static void show_error(bmi088_status_t st)
     switch (st) {
     case BMI088_ERR_ACC_ID:
         led_set(LED_RED, true);
-        HAL_Delay(RETRY_MS);
+        wait_ms(RETRY_MS);
         break;
     case BMI088_ERR_GYR_ID:
         led_set(LED_RED, true);
         led_set(LED_YELLOW, true);
-        HAL_Delay(RETRY_MS);
+        wait_ms(RETRY_MS);
         break;
     default:
         for (uint32_t t = 0; t < RETRY_MS; t += 100U) {
             led_toggle(LED_RED);
-            HAL_Delay(100);
+            wait_ms(100);
         }
         break;
     }
@@ -151,6 +168,7 @@ static void imu_run(void)
             last_gps_print = now;
             gps_print();
         }
+        telemetry_poll(imu_status);
         if ((int32_t)(now - next_sample) < 0) {
             continue;
         }
@@ -177,6 +195,7 @@ static void imu_run(void)
         consecutive_errors = 0;
         imu_samples++;
         imu = d;
+        telemetry_send_imu(&d, BMI088_OK);
 
         bool tilted = abs((int)d.acc_mg[0]) > TILT_MG || abs((int)d.acc_mg[1]) > TILT_MG;
         bool rotating = false;

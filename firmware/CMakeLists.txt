@@ -39,6 +39,8 @@ add_executable(${PROJECT_NAME}
     Core/Src/gps_nmea.c
     Core/Src/gps.c
     Core/Src/gps_telemetry.c
+    Core/Src/can_bus.c
+    Core/Src/telemetry.c
     Core/Src/main.c)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal)

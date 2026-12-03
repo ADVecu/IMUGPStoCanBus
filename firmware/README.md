@@ -3,7 +3,8 @@
 Firmware para el modulo que lee la IMU de la placa (BMI088) y un GPS por serie,
 y envia los datos por CAN.
 
-**Estado actual:** paso 3, IMU BMI088 por SPI1 y GPS por USART2 (con salida por SWO).
+**Estado actual:** paso 4, los datos de la IMU BMI088 y del GPS salen por CAN a
+500 kbit/s (con salida por SWO).
 
 ## Hardware (segun el proyecto KiCad)
 
@@ -166,6 +167,33 @@ si no surte efecto.
 cd firmware
 cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_gps_nmea.c Core/Src/gps_nmea.c -o test_gps && ./test_gps
 ```
+## CAN
+
+Cada muestra de la IMU (100 Hz) sale por CAN en dos tramas, mas una trama de
+estado cada segundo y, cuando hay modulo GPS, cuatro tramas por cada fix.
+Por defecto: **500 kbit/s**, IDs estandar desde **0x100**, little-endian.
+
+| ID | Trama | Periodo |
+|---|---|---|
+| `0x100` | IMU_ACCEL: aceleracion X/Y/Z en mg | 10 ms |
+| `0x101` | IMU_GYRO: giro X/Y/Z en 0.02 dps, temperatura | 10 ms |
+| `0x102` | STATUS: estado IMU/GPS/CAN, tiempo encendido | 1 s |
+| `0x110`-`0x113` | GPS: posicion, velocidad/altitud, fix, fecha/hora | cada fix |
+
+El detalle de cada byte esta en [`docs/can_protocol.md`](docs/can_protocol.md) y
+hay un DBC en [`docs/imugps2can.dbc`](docs/imugps2can.dbc) para abrirlo en SavvyCAN,
+PCAN-View, BusMaster, etc.
+
+- **Cambiar la velocidad:** `CAN_BITRATE` en `Core/Inc/can_bus.h`.
+- **Cambiar los IDs:** `CAN_BASE_ID` en `Core/Inc/telemetry.h`.
+- **Terminacion:** R9 (120 ohm) esta fija en la placa. El transceptor TJA1051T/3
+  esta siempre activo (pin S a GND).
+- **Probar:** conectar un adaptador USB-CAN a CAN_H/CAN_L en modo normal (no
+  "listen only", tiene que hacer ACK) a 500 kbit/s. Deben aparecer 0x100 y 0x101
+  a 100 Hz y 0x102 a 1 Hz.
+- **SWO:** al arrancar sale una linea `CAN: 500000 bit/s, prescaler 4, 18 tq, muestreo 88 %`.
+- **Live Watch:** `can_bus_stats` tiene las tramas enviadas (`tx_ok`), descartadas
+  (`tx_dropped`, sube si nadie hace ACK) y los contadores de error del bxCAN.
 
 ## Compilar
 
