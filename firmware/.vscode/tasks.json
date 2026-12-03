@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Configurar (Debug)",
+      "type": "cmake",
+      "command": "configure",
+      "preset": "Debug",
+      "problemMatcher": []
+    },
+    {
+      "label": "Compilar (Debug)",
+      "type": "cmake",
+      "command": "build",
+      "preset": "Debug",
+      "dependsOn": "Configurar (Debug)",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Grabar con ST-Link (STM32CubeProgrammer)",
+      "type": "shell",
+      "command": "STM32_Programmer_CLI -c port=SWD mode=UR -w build/Debug/imugps2can.elf -v -rst",
+      "dependsOn": "Compilar (Debug)",
+      "problemMatcher": []
+    },
+    {
+      "label": "Grabar con ST-Link (OpenOCD)",
+      "type": "shell",
+      "command": "openocd -f interface/stlink.cfg -f target/stm32f3x.cfg -c \"program build/Debug/imugps2can.elf verify reset exit\"",
+      "dependsOn": "Compilar (Debug)",
+      "problemMatcher": []
+    }
+  ]
+}
