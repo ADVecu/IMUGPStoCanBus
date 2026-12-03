@@ -36,6 +36,8 @@ add_executable(${PROJECT_NAME}
     Core/Src/led.c
     Core/Src/bmi088.c
     Core/Src/swo.c
+    Core/Src/can_bus.c
+    Core/Src/telemetry.c
     Core/Src/main.c)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal)
