@@ -3,7 +3,7 @@
 Firmware para el modulo que lee la IMU de la placa (BMI088) y un GPS por serie,
 y envia los datos por CAN.
 
-**Estado actual:** paso 1, arranque del reloj y prueba de LEDs.
+**Estado actual:** paso 2, lectura de la IMU BMI088 por SPI1 (con salida por SWO).
 
 ## Hardware (segun el proyecto KiCad)
 
@@ -30,7 +30,9 @@ Todos son **activos en bajo** (anodo a +3.3 V por RN1 de 470 ohm, catodo al MCU)
 
 El mapa completo de pines esta en [`Core/Inc/board.h`](Core/Inc/board.h).
 
-## Prueba de LEDs
+## Prueba de LEDs (paso 1)
+
+El paso 1 era solo esta secuencia; ahora queda un barrido corto al arrancar.
 
 Al encender, se repite esta secuencia:
 
@@ -40,6 +42,51 @@ Al encender, se repite esta secuencia:
 
 D3 debe estar encendido siempre que haya 12 V.
 Si los cuatro parpadean juntos muy rapido, el firmware cayo en `Error_Handler`.
+
+## Prueba de la IMU (BMI088)
+
+Al encender hay un barrido corto de los 4 LEDs (rojo, verde, azul, amarillo) y
+despues se inicializa el BMI088 (U6). Se lee a 100 Hz.
+
+| LEDs | Significado |
+|---|---|
+| Verde parpadea (1 Hz) | IMU OK, leyendo datos |
+| Azul encendido | Placa inclinada mas de ~30 grados (\|ax\| o \|ay\| > 0.5 g) |
+| Amarillo encendido (con verde parpadeando) | Girando a mas de 30 grados/s |
+| Rojo fijo | El acelerometro no responde (ID distinto de 0x1E) |
+| Rojo + amarillo fijos | El giroscopio no responde (ID distinto de 0x0F) |
+| Rojo parpadea rapido | El ID responde pero no acepta la configuracion, o errores de SPI |
+
+Si falla, reintenta cada segundo. Prueba rapida sin depurador: con la placa
+plana solo parpadea el verde; al inclinarla se enciende el azul, y al girarla
+rapido el amarillo.
+
+Configuracion (en `Core/Inc/bmi088.h`): acelerometro +-6 g y giroscopio
++-500 dps, ambos a 100 Hz. SPI1 en modo 3 a 4.5 MHz.
+
+### Ver los datos por SWO
+
+Cada 100 ms sale una linea por SWO (PB3, ya esta en el Tag-Connect):
+
+```
+ax_mg ay_mg az_mg  gx_cdps gy_cdps gz_cdps  temp_dC
+    12    -35   1003       14     -22       5   268
+```
+
+Aceleracion en mili-g, giro en centesimas de grado/s y temperatura en decimas
+de grado C. Con la placa quieta y plana, `az_mg` debe dar cerca de 1000.
+Al arrancar tambien sale una linea con los ID leidos de los dos chips.
+
+- **STM32CubeProgrammer:** conectar por SWD, ir a *SWV* (icono de la izquierda),
+  poner *System clock* = 72 MHz, *Core clock* 72 MHz, estimulo puerto 0, y *Start*.
+- **VS Code (Cortex-Debug):** la configuracion *Depurar (ST-Link + OpenOCD)*
+  ya tiene SWO activado; el texto sale en la pestana *Output > SWO: SWO*.
+- **Live Watch:** en el depurador, agregar la variable global `imu` (tiene los
+  valores en float: `acc_g`, `gyr_dps`, `temp_c`), y tambien `imu_status`,
+  `imu_acc_id`, `imu_gyr_id`, `imu_samples` e `imu_spi_errors`.
+
+Si el cristal de 8 MHz no arranca, el reloj cae a 64 MHz y el SWO se veria
+como basura con 72 MHz configurado: la primera linea de SWO dice el SYSCLK real.
 
 ## Compilar
 
