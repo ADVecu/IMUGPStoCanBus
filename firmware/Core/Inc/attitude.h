@@ -23,6 +23,11 @@
  *   - Entre 2 y 5 m/s se mezclan las dos referencias de roll.
  * Sin velocidad valida se usa siempre la referencia de gravedad (bien parado,
  * mal en curvas largas).
+ *
+ * Sesgo del giroscopio: el BMI088 tiene un offset de ~0.1-1 grados/s que, sin
+ * corregir, deja un error fijo de offset * tau (~0.5 grados). Se estima cuando
+ * la moto esta quieta (velocidad valida < 1 km/h, giro < 2 grados/s y
+ * aceleracion ~1 g durante 1 s) y se resta.
  */
 #ifndef ATTITUDE_H
 #define ATTITUDE_H
@@ -40,6 +45,8 @@ typedef struct {
     float speed_f;      /* velocidad filtrada, m/s */
     float accel_long;   /* dv/dt filtrada, m/s^2 */
     bool  speed_prev_valid;
+    float gyro_bias[3]; /* sesgo del giroscopio estimado con la moto quieta, dps */
+    float still_s;      /* segundos seguidos quieta */
 } attitude_t;
 
 void attitude_init(attitude_t *a);

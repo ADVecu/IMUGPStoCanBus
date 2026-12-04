@@ -116,6 +116,16 @@ int main(void)
     run(&a, 4, acc, gyr, 10, 1);
     check("wheelie 20 grados: pitch", a.pitch_deg, 20, 1.0f);
 
+    /* 9. Sesgo del giroscopio de 0.6 dps en Y y -0.4 en X, quieta inclinada:
+     *    sin correccion el pitch quedaria ~1.2 grados corrido. */
+    attitude_init(&a);
+    acc[0] = sinf(3 * D2R); acc[1] = sinf(6 * D2R); acc[2] = sqrtf(1 - acc[0]*acc[0] - acc[1]*acc[1]);
+    gyr[0] = -0.4f; gyr[1] = 0.6f; gyr[2] = 0.2f;
+    run(&a, 30, acc, gyr, 0, 1);
+    check("sesgo de giro, quieta: pitch", a.pitch_deg, asinf(acc[0]) / D2R, 0.15f);
+    check("sesgo de giro, quieta: roll", a.roll_deg, atan2f(acc[1], acc[2]) / D2R, 0.15f);
+    check("sesgo estimado Y", a.gyro_bias[1], 0.6f, 0.05f);
+
     if (failures) { printf("%d fallos\n", failures); return 1; }
     printf("OK: inclinacion\n");
     return 0;

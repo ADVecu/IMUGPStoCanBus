@@ -21,6 +21,13 @@
 
 #define MAX_ROLL_REF    1.2217f /* 70 grados */
 
+#define STILL_SPEED_MPS 0.3f    /* ~1 km/h */
+#define STILL_GYRO_DPS  2.0f
+#define STILL_ACC_G     0.05f   /* | |a| - 1 g | */
+#define STILL_MIN_S     1.0f
+#define TAU_BIAS_S      5.0f
+#define MAX_BIAS_DPS    5.0f
+
 void attitude_init(attitude_t *a)
 {
     memset(a, 0, sizeof(*a));
@@ -35,17 +42,37 @@ void attitude_update(attitude_t *a, const float acc_g[3], const float gyr_dps[3]
                      float dt, float speed_mps, bool speed_valid)
 {
     float ax = acc_g[0], ay = acc_g[1], az = acc_g[2];
-    float gx = gyr_dps[0] * DEG2RAD;
-    float gy = gyr_dps[1] * DEG2RAD;
-    float gz = gyr_dps[2] * DEG2RAD;
+
+    if (dt <= 0.0f || dt > 0.5f) {
+        dt = 0.01f;
+    }
+
+    /* --- Sesgo del giroscopio (solo con la moto quieta y velocidad conocida) --- */
+    float acc_norm = sqrtf(ax * ax + ay * ay + az * az);
+    bool still = speed_valid && speed_mps < STILL_SPEED_MPS &&
+                 fabsf(acc_norm - 1.0f) < STILL_ACC_G;
+    for (int i = 0; still && i < 3; i++) {
+        if (fabsf(gyr_dps[i] - a->gyro_bias[i]) > STILL_GYRO_DPS) {
+            still = false;
+        }
+    }
+    a->still_s = still ? a->still_s + dt : 0.0f;
+    if (a->still_s >= STILL_MIN_S) {
+        float k = dt / (TAU_BIAS_S + dt);
+        for (int i = 0; i < 3; i++) {
+            a->gyro_bias[i] = clampf(a->gyro_bias[i] + k * (gyr_dps[i] - a->gyro_bias[i]),
+                                     -MAX_BIAS_DPS, MAX_BIAS_DPS);
+        }
+    }
+
+    float gx = (gyr_dps[0] - a->gyro_bias[0]) * DEG2RAD;
+    float gy = (gyr_dps[1] - a->gyro_bias[1]) * DEG2RAD;
+    float gz = (gyr_dps[2] - a->gyro_bias[2]) * DEG2RAD;
 
     if (!a->initialized) {
         a->roll  = atan2f(ay, az);
         a->pitch = atan2f(ax, sqrtf(ay * ay + az * az));
         a->initialized = true;
-    }
-    if (dt <= 0.0f || dt > 0.5f) {
-        dt = 0.01f;
     }
 
     /* --- Velocidad filtrada y aceleracion longitudinal --- */
