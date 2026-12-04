@@ -206,6 +206,9 @@ En rusEFI (TunerStudio):
 
 - **IMU:** *CAN > Inertia Measurement Unit* = **MM5.10**. Quedan en el datalog
   `accelerationLat/Lon/Vert` y `gyroYaw` (gauges "Acceleration" y "Gyro").
+  Van filtradas a 10 Hz para quitar vibracion (`MM510_LPF_ACC_HZ` /
+  `MM510_LPF_GYRO_HZ` en `telemetry.h`; 0 = sin filtro). rusEFI recorta el yaw
+  a +-32.7 grados/s (su canal es int16 x 0.001).
 - **Velocidad GPS:** *Vehicle speed sensor > Enable CAN VSS* y tipo **BMW e46**.
   rusEFI la redondea a km/h enteros. Solo llega con fix del GPS.
 - **Para que el modulo use la velocidad de rusEFI** (por ejemplo si tiene sensor
@@ -230,6 +233,7 @@ Pruebas del calculo en el PC:
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_attitude.c Core/Src/attitude.c -lm -o test_att && ./test_att
+cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_lpf.c Core/Src/lpf.c -lm -o test_lpf && ./test_lpf
 ```
 
 ## Compilar

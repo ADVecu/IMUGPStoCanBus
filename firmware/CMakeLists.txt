@@ -42,6 +42,7 @@ add_executable(${PROJECT_NAME}
     Core/Src/can_bus.c
     Core/Src/telemetry.c
     Core/Src/attitude.c
+    Core/Src/lpf.c
     Core/Src/main.c)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal m)

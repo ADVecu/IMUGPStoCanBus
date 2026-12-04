@@ -5,6 +5,7 @@
 #include "telemetry.h"
 #include "attitude.h"
 #include "can_bus.h"
+#include "lpf.h"
 #include "main.h"
 #include "swo.h"
 
@@ -43,6 +44,9 @@ static uint32_t last_imu_ms;
 static bool imu_started;
 static uint8_t att_div;
 static uint8_t att_counter;
+
+/* Filtros de las tramas MM5.10: acel X/Y/Z y giro X/Y/Z */
+static lpf2_t mm510_lpf[6];
 
 /* Visible en Live Watch / SWO */
 volatile telemetry_attitude_t telemetry_attitude;
@@ -221,6 +225,10 @@ bool telemetry_init(void)
         }
     }
     attitude_init(&att);
+    for (int i = 0; i < 3; i++) {
+        lpf2_init(&mm510_lpf[i], MM510_LPF_ACC_HZ, IMU_SAMPLE_HZ);
+        lpf2_init(&mm510_lpf[3 + i], MM510_LPF_GYRO_HZ, IMU_SAMPLE_HZ);
+    }
     last_status_ms = HAL_GetTick() - TELEMETRY_STATUS_MS;  /* STATUS de inmediato */
     return ok;
 }
@@ -249,7 +257,14 @@ void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
     telemetry_attitude.speed_src  = src;
 
 #if TELEMETRY_RUSEFI_IMU
-    send_mm510(acc, gyr);
+    {
+        float facc[3], fgyr[3];
+        for (int i = 0; i < 3; i++) {
+            facc[i] = lpf2_apply(&mm510_lpf[i], acc[i]);
+            fgyr[i] = lpf2_apply(&mm510_lpf[3 + i], gyr[i]);
+        }
+        send_mm510(facc, fgyr);
+    }
 #endif
     if (++att_div >= TELEMETRY_ATTITUDE_DIV) {
         att_div = 0;

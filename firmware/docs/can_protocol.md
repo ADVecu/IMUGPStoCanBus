@@ -173,7 +173,11 @@ segun `IMU_MOUNT_X/Y/Z` en `telemetry.h`.
 | `0x178` | roll rate (giro X; rusEFI no lo lee) | aceleracion X (longitudinal) |
 | `0x17C` | pitch rate (giro Y; rusEFI no lo lee) | aceleracion Z (vertical) |
 
-Bytes 2-3 = 0x8000 y 6-7 = 0 (rusEFI no los usa). En rusEFI quedan en
+Bytes 2-3 = 0x8000 y 6-7 = 0 (rusEFI no los usa). Estas tres tramas van con un
+filtro pasa-bajos Butterworth de 2do orden de 10 Hz (como el MM5.10 real, que
+filtra a ~15 Hz) para quitar la vibracion del motor; se cambia o desactiva (0) con
+`MM510_LPF_ACC_HZ` / `MM510_LPF_GYRO_HZ` en `telemetry.h`. ATTITUDE y
+`0x100`/`0x101` van sin filtrar. En rusEFI quedan en
 `accelerationLat`, `accelerationLon`, `accelerationVert` y `gyroYaw`: gauges,
 datalog y Lua (`getOutput("accelerationLat")`). rusEFI no los usa para ningun
 control. Se ignoran si `useSpiImu` esta activado. La opcion "VAG" de rusEFI no

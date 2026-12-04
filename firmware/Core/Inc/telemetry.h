@@ -66,6 +66,20 @@
 #define CAN_ID_MM510_Z          0x17CU
 #define MM510_RATE_DPS_PER_LSB  0.005f      /* como en rusEFI can_rx.cpp */
 #define MM510_ACC_G_PER_LSB     0.0001274f
+/*
+ * Filtro pasa-bajos (Butterworth 2do orden) SOLO para las tramas MM5.10, para
+ * que el log de rusEFI no muestre la vibracion del motor. El Bosch MM5.10 real
+ * filtra a ~15 Hz. 0 = sin filtro. ATTITUDE y 0x100/0x101 van sin filtrar.
+ * Mas bajo = mas suave pero con mas retardo (10 Hz: ~25 ms; 5 Hz: ~50 ms).
+ */
+#ifndef MM510_LPF_ACC_HZ
+#define MM510_LPF_ACC_HZ        10.0f
+#endif
+#ifndef MM510_LPF_GYRO_HZ
+#define MM510_LPF_GYRO_HZ       10.0f
+#endif
+#define IMU_SAMPLE_HZ           100.0f
+
 #define CAN_ID_E46_ABS          0x1F0U  /* rusEFI: CAN VSS = BMW e46 */
 #define TELEMETRY_VSS_MS        50U
 
