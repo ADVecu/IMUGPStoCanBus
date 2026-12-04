@@ -53,6 +53,18 @@ volatile uint8_t imu_gyr_id;
 volatile uint32_t imu_samples;
 volatile uint32_t imu_spi_errors;
 
+/*
+ * Calibracion con el boton de reset (SW1): dos pulsaciones seguidas (la segunda
+ * menos de DOUBLE_RESET_MS despues de que termina el barrido de LEDs) piden la
+ * calibracion de montaje. SW2 (BOOT) no se puede leer: va al pin BOOT0, que no
+ * es un GPIO. Esta variable sobrevive al reset por NRST (seccion .noinit).
+ */
+#define DOUBLE_RESET_MAGIC  0xCA1B0D0EU
+#define DOUBLE_RESET_MS     1500U
+#define CAL_DELAY_MS        2000U   /* para soltar la placa / la moto */
+static uint32_t double_reset_flag __attribute__((section(".noinit")));
+static uint32_t boot_ms;
+
 static void SystemClock_Config(void);
 static void led_sweep(void);
 static void imu_run(void);
@@ -77,13 +89,34 @@ int main(void)
 {
     HAL_Init();
     SystemClock_Config();
+
+    /* Solo cuenta un reset por el pin NRST (boton), no encendido, ni reset por
+     * software (el que hace STM32CubeProgrammer al grabar), ni watchdog. */
+    uint32_t csr = RCC->CSR;
+    bool pin_reset = (csr & RCC_CSR_PINRSTF) != 0U &&
+                     (csr & (RCC_CSR_PORRSTF | RCC_CSR_SFTRSTF | RCC_CSR_IWDGRSTF |
+                             RCC_CSR_WWDGRSTF | RCC_CSR_LPWRRSTF)) == 0U;
+    RCC->CSR |= RCC_CSR_RMVF;
+    bool calibrate_request = pin_reset && double_reset_flag == DOUBLE_RESET_MAGIC;
+    double_reset_flag = 0;
+
     led_init();
     led_sweep();
     gps_init();
 
+    /* Ventana para la segunda pulsacion (despues del barrido de LEDs). */
+    if (!calibrate_request) {
+        double_reset_flag = DOUBLE_RESET_MAGIC;
+    }
+    boot_ms = HAL_GetTick();
+
     swo_printf("\r\nIMUGPStoCAN - prueba BMI088, SYSCLK %lu Hz\r\n",
                (unsigned long)SystemCoreClock);
     telemetry_init();
+    if (calibrate_request) {
+        swo_puts("Doble reset: calibracion de montaje en 2 s, no mover\r\n");
+        telemetry_start_calibration(CAL_DELAY_MS);
+    }
 
     for (;;) {
         uint8_t acc_id, gyr_id;
@@ -120,6 +153,9 @@ static void wait_ms(uint32_t ms)
 {
     uint32_t start = HAL_GetTick();
     while (HAL_GetTick() - start < ms) {
+        if (double_reset_flag != 0U && HAL_GetTick() - boot_ms >= DOUBLE_RESET_MS) {
+            double_reset_flag = 0;
+        }
         gps_poll();
         telemetry_poll(imu_status);
     }
@@ -163,6 +199,9 @@ static void imu_run(void)
 
     for (;;) {
         uint32_t now = HAL_GetTick();
+        if (double_reset_flag != 0U && now - boot_ms >= DOUBLE_RESET_MS) {
+            double_reset_flag = 0;  /* se acabo la ventana de la 2da pulsacion */
+        }
         gps_poll();
         if (now - last_gps_print >= GPS_PRINT_MS) {
             last_gps_print = now;
@@ -204,12 +243,34 @@ static void imu_run(void)
                 rotating = true;
             }
         }
-        led_set(LED_RED, false);
-        led_set(LED_BLUE, tilted);
-        led_set(LED_YELLOW, rotating);
-        if (now - last_blink >= 500U) {
-            last_blink = now;
-            led_toggle(LED_GREEN);
+        switch (telemetry_cal_led(now)) {
+        case CAL_LED_RUNNING:   /* azul y amarillo alternando rapido */
+            led_set(LED_RED, false);
+            led_set(LED_GREEN, false);
+            led_set(LED_BLUE, (now / 100U) % 2U == 0U);
+            led_set(LED_YELLOW, (now / 100U) % 2U != 0U);
+            break;
+        case CAL_LED_OK:        /* verde fijo 3 s */
+            led_set(LED_RED, false);
+            led_set(LED_GREEN, true);
+            led_set(LED_BLUE, false);
+            led_set(LED_YELLOW, false);
+            break;
+        case CAL_LED_FAIL:      /* rojo parpadeando rapido 3 s */
+            led_set(LED_RED, (now / 100U) % 2U == 0U);
+            led_set(LED_GREEN, false);
+            led_set(LED_BLUE, false);
+            led_set(LED_YELLOW, false);
+            break;
+        default:
+            led_set(LED_RED, false);
+            led_set(LED_BLUE, tilted);
+            led_set(LED_YELLOW, rotating);
+            if (now - last_blink >= 500U) {
+                last_blink = now;
+                led_toggle(LED_GREEN);
+            }
+            break;
         }
 
         if (now - last_print >= PRINT_MS) {

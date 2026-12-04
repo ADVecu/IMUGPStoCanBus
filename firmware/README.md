@@ -225,7 +225,16 @@ y derecha debe dar ~0; apoyada en la pata lateral, unos -10 a -15 grados (a la
 izquierda). Por SWO sale cada segundo una linea `INCL: roll ... pitch ...` con
 la velocidad usada y su fuente.
 
-**Calibrar el cero (montaje):** con la moto derecha y quieta, mandar por CAN
+**Calibrar el cero con el boton de reset (SW1):** con la moto derecha y quieta,
+pulsar reset, esperar a que termine el barrido de LEDs (rojo, verde, azul,
+amarillo) y pulsar reset otra vez enseguida (antes de 1.5 s). Azul y amarillo
+alternan rapido: hay 2 s para soltar la placa y luego mide 1 s sin moverla.
+Verde fijo 3 s = calibrado y guardado; rojo parpadeando 3 s = se movio o esta a
+mas de 30 grados (repetir). SW2 (BOOT) no sirve: va al pin BOOT0, que el
+firmware no puede leer. Al grabar con STM32CubeProgrammer no se dispara (usa
+reset por software).
+
+**Calibrar el cero por CAN:** con la moto derecha y quieta, mandar por CAN
 la trama `0x10F` con `01 CA 1B` (desde SavvyCAN: *Send Frames*, o desde Lua de
 rusEFI: `txCan(1, 0x10F, 0, {0x01, 0xCA, 0x1B})`). En ~1 s responde en `0x10E`
 (byte 0 = 0 OK) y queda guardado en flash. `02 CA 1B` la borra. Hasta 30
