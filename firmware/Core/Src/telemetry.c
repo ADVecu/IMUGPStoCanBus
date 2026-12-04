@@ -54,11 +54,6 @@ static bool cal_running;
 static uint32_t cal_n;
 static float cal_sum[3];
 static bool cal_still;
-static bool cal_pending;
-static uint32_t cal_start_ms;
-static bool cal_have_result;
-static mount_cal_result_t cal_last_result;
-static uint32_t cal_result_ms;
 
 /* Filtros de las tramas MM5.10: acel X/Y/Z y giro X/Y/Z */
 static lpf2_t mm510_lpf[6];
@@ -241,50 +236,21 @@ static void send_cal_result(mount_cal_result_t r)
     can_bus_send(CAN_ID_CAL_RESULT, b, 8);
 }
 
-static void cal_begin(void)
-{
-    cal_pending = false;
-    cal_running = true;
-    cal_n = 0;
-    cal_sum[0] = cal_sum[1] = cal_sum[2] = 0.0f;
-    cal_still = true;
-    send_cal_result(MOUNT_CAL_BUSY);
-    swo_puts("Montaje: calibrando, no mover...\r\n");
-}
-
-void telemetry_start_calibration(uint32_t delay_ms)
-{
-    cal_have_result = false;
-    cal_pending = true;
-    cal_start_ms = HAL_GetTick() + delay_ms;
-}
-
-cal_led_t telemetry_cal_led(uint32_t now)
-{
-    if (cal_pending || cal_running) {
-        return CAL_LED_RUNNING;
-    }
-    if (cal_have_result && (now - cal_result_ms) < 3000U) {
-        return (cal_last_result == MOUNT_CAL_OK || cal_last_result == MOUNT_CAL_CLEARED)
-               ? CAL_LED_OK : CAL_LED_FAIL;
-    }
-    return CAL_LED_NONE;
-}
-
 static void handle_command(uint8_t cmd)
 {
     if (cmd == CMD_CALIBRATE) {
-        cal_have_result = false;
-        cal_begin();
+        cal_running = true;
+        cal_n = 0;
+        cal_sum[0] = cal_sum[1] = cal_sum[2] = 0.0f;
+        cal_still = true;
+        send_cal_result(MOUNT_CAL_BUSY);
+        swo_puts("Montaje: calibrando, no mover...\r\n");
     } else if (cmd == CMD_CLEAR_CAL) {
         cal_running = false;
         bool ok = settings_clear();
         mount_cal_identity(&mount_cal);
         attitude_init(&att);
-        cal_have_result = true;
-        cal_last_result = ok ? MOUNT_CAL_CLEARED : MOUNT_CAL_FLASH_ERROR;
-        cal_result_ms = HAL_GetTick();
-        send_cal_result(cal_last_result);
+        send_cal_result(ok ? MOUNT_CAL_CLEARED : MOUNT_CAL_FLASH_ERROR);
         swo_puts("Montaje: calibracion borrada\r\n");
     }
 }
@@ -320,9 +286,6 @@ static void cal_sample(const float acc[3], const float gyr[3])
         }
     }
     send_cal_result(r);
-    cal_have_result = true;
-    cal_last_result = r;
-    cal_result_ms = HAL_GetTick();
     swo_printf("Montaje: resultado %u, roll %ld pitch %ld (centesimas de grado)\r\n",
                (unsigned)r, (long)(mount_cal.roll_deg * 100.0f),
                (long)(mount_cal.pitch_deg * 100.0f));
@@ -367,9 +330,6 @@ void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
     /* --- Inclinacion (ejes del vehiculo) --- */
     to_vehicle(d->acc_g, acc);
     to_vehicle(d->gyr_dps, gyr);
-    if (cal_pending && (int32_t)(now - cal_start_ms) >= 0) {
-        cal_begin();
-    }
     if (cal_running) {
         cal_sample(acc, gyr);
     }

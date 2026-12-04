@@ -169,8 +169,7 @@ y quieta** (en paddock o con alguien sosteniendola), y queda guardado en flash
 pitch de montaje; no corrige hacia donde apunta X en el plano (eso va con
 `IMU_MOUNT_X/Y/Z`).
 
-Se puede hacer con doble pulsacion del boton de reset (ver README) o enviando al
-modulo la trama `0x10F` (ID estandar, 3 bytes):
+Enviar al modulo la trama `0x10F` (ID estandar, 3 bytes):
 
 | Bytes | Accion |
 |---|---|

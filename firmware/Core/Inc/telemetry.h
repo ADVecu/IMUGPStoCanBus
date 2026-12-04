@@ -189,19 +189,6 @@ typedef struct {
 
 extern volatile telemetry_attitude_t telemetry_attitude;
 
-/** Inicia la calibracion de montaje dentro de delay_ms (como el comando CAN 0x01). */
-void telemetry_start_calibration(uint32_t delay_ms);
-
-typedef enum {
-    CAL_LED_NONE = 0,
-    CAL_LED_RUNNING,    /* esperando o midiendo */
-    CAL_LED_OK,         /* durante 3 s despues de calibrar bien */
-    CAL_LED_FAIL,       /* durante 3 s despues de fallar */
-} cal_led_t;
-
-/** Estado de la calibracion para mostrarlo en los LEDs. */
-cal_led_t telemetry_cal_led(uint32_t now);
-
 /** Arranca el CAN. Devuelve false si fallo (el resto sigue funcionando). */
 bool telemetry_init(void);
 

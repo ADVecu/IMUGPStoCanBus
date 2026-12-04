@@ -121,16 +121,6 @@ SECTIONS
     __bss_end__ = _ebss;
   } >RAM
 
-  /* Variables que NO se borran al reiniciar con NRST (doble pulsacion de
-   * reset para calibrar, ver main.c). Su valor es basura tras encender. */
-  .noinit (NOLOAD) :
-  {
-    . = ALIGN(4);
-    *(.noinit)
-    *(.noinit*)
-    . = ALIGN(4);
-  } >RAM
-
   ._user_heap_stack :
   {
     . = ALIGN(8);
