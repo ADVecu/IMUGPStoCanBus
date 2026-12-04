@@ -36,9 +36,18 @@ add_executable(${PROJECT_NAME}
     Core/Src/led.c
     Core/Src/bmi088.c
     Core/Src/swo.c
+    Core/Src/gps_nmea.c
+    Core/Src/gps.c
+    Core/Src/gps_telemetry.c
+    Core/Src/can_bus.c
+    Core/Src/telemetry.c
+    Core/Src/attitude.c
+    Core/Src/lpf.c
+    Core/Src/mount_cal.c
+    Core/Src/settings.c
     Core/Src/main.c)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal)
+target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal m)
 target_compile_options(${PROJECT_NAME} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Werror>)
 target_link_options(${PROJECT_NAME} PRIVATE
     -T${LINKER_SCRIPT}

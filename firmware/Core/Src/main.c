@@ -1,11 +1,18 @@
 /**
  * @file    main.c
- * @brief   Firmware IMUGPStoCAN - paso 2: lectura de la IMU BMI088 (U6).
+ * @brief   Firmware IMUGPStoCAN - paso 4: IMU BMI088 y GPS enviados por CAN.
+ *
+ * El GPS (Ebyte E108-GN03G-485) se recibe por DMA sin bloquear (gps.c) y se
+ * imprime una linea por SWO cada segundo. Ver README.
  *
  * Al arrancar hace un barrido corto de los 4 LEDs (prueba de LEDs) y luego
  * inicializa el BMI088. Lee acelerometro y giroscopio a 100 Hz y manda una
  * linea de texto por SWO cada 100 ms. Los datos tambien quedan en la variable
  * global `imu` para verlos con Live Watch en el depurador.
+ *
+ * Cada muestra de la IMU sale por CAN (500 kbit/s por defecto), junto con una
+ * trama de estado cada 1 s y las del GPS si hay modulo GPS. Formato en
+ * docs/can_protocol.md.
  *
  * LEDs:
  *   - VERDE parpadea (1 Hz)      -> IMU OK, leyendo.
@@ -22,13 +29,16 @@
 #include "main.h"
 #include "board.h"
 #include "bmi088.h"
+#include "gps.h"
 #include "led.h"
 #include "swo.h"
+#include "telemetry.h"
 
 #include <stdlib.h>
 
 #define SAMPLE_MS       10U     /* 100 Hz, igual que el ODR configurado */
 #define PRINT_MS        100U
+#define GPS_PRINT_MS    1000U
 #define TEMP_MS         1000U
 #define RETRY_MS        1000U
 
@@ -47,6 +57,8 @@ static void SystemClock_Config(void);
 static void led_sweep(void);
 static void imu_run(void);
 static void show_error(bmi088_status_t st);
+static void gps_print(void);
+static void wait_ms(uint32_t ms);
 
 static const char *status_str(bmi088_status_t st)
 {
@@ -67,9 +79,11 @@ int main(void)
     SystemClock_Config();
     led_init();
     led_sweep();
+    gps_init();
 
     swo_printf("\r\nIMUGPStoCAN - prueba BMI088, SYSCLK %lu Hz\r\n",
                (unsigned long)SystemCoreClock);
+    telemetry_init();
 
     for (;;) {
         uint8_t acc_id, gyr_id;
@@ -101,6 +115,16 @@ static void led_sweep(void)
     led_all(false);
 }
 
+/** Como HAL_Delay, pero sigue enviando el estado y el GPS por CAN. */
+static void wait_ms(uint32_t ms)
+{
+    uint32_t start = HAL_GetTick();
+    while (HAL_GetTick() - start < ms) {
+        gps_poll();
+        telemetry_poll(imu_status);
+    }
+}
+
 /** Muestra el error en los LEDs durante RETRY_MS. */
 static void show_error(bmi088_status_t st)
 {
@@ -108,17 +132,17 @@ static void show_error(bmi088_status_t st)
     switch (st) {
     case BMI088_ERR_ACC_ID:
         led_set(LED_RED, true);
-        HAL_Delay(RETRY_MS);
+        wait_ms(RETRY_MS);
         break;
     case BMI088_ERR_GYR_ID:
         led_set(LED_RED, true);
         led_set(LED_YELLOW, true);
-        HAL_Delay(RETRY_MS);
+        wait_ms(RETRY_MS);
         break;
     default:
         for (uint32_t t = 0; t < RETRY_MS; t += 100U) {
             led_toggle(LED_RED);
-            HAL_Delay(100);
+            wait_ms(100);
         }
         break;
     }
@@ -133,11 +157,18 @@ static void imu_run(void)
     uint32_t last_temp = next_sample - TEMP_MS;
     uint32_t last_blink = next_sample;
     uint32_t consecutive_errors = 0;
+    uint32_t last_gps_print = next_sample;
 
     swo_puts("ax_mg ay_mg az_mg  gx_cdps gy_cdps gz_cdps  temp_dC\r\n");
 
     for (;;) {
         uint32_t now = HAL_GetTick();
+        gps_poll();
+        if (now - last_gps_print >= GPS_PRINT_MS) {
+            last_gps_print = now;
+            gps_print();
+        }
+        telemetry_poll(imu_status);
         if ((int32_t)(now - next_sample) < 0) {
             continue;
         }
@@ -164,6 +195,7 @@ static void imu_run(void)
         consecutive_errors = 0;
         imu_samples++;
         imu = d;
+        telemetry_send_imu(&d, BMI088_OK);
 
         bool tilted = abs((int)d.acc_mg[0]) > TILT_MG || abs((int)d.acc_mg[1]) > TILT_MG;
         bool rotating = false;
@@ -188,6 +220,42 @@ static void imu_run(void)
                        (long)d.temp_dc);
         }
     }
+}
+
+/** Una linea por SWO con el estado del GPS (enteros: newlib-nano sin float). */
+static void gps_print(void)
+{
+    gps_data_t g;
+    bool fix = gps_get_data(&g);
+    const gps_nmea_stats_t *st = gps_get_stats();
+
+    static const char *const src_name[] = { "ninguna", "rusEFI", "GPS" };
+    int32_t r = (int32_t)(telemetry_attitude.roll_deg * 10.0f);
+    int32_t p = (int32_t)(telemetry_attitude.pitch_deg * 10.0f);
+    unsigned src = (unsigned)telemetry_attitude.speed_src;
+    swo_printf("INCL: roll %s%ld.%ld pitch %s%ld.%ld grados, vel %lu km/h (%s), GPS %lu baud\r\n",
+               r < 0 ? "-" : "", (long)(labs(r) / 10), (long)(labs(r) % 10),
+               p < 0 ? "-" : "", (long)(labs(p) / 10), (long)(labs(p) % 10),
+               (unsigned long)telemetry_attitude.speed_kmh,
+               src < 3U ? src_name[src] : "?", (unsigned long)gps_baud());
+
+    if (!gps_link_ok()) {
+        swo_printf("GPS: sin datos en USART2 (%lu sentencias, %lu checksum malos)\r\n",
+                   (unsigned long)st->sentences, (unsigned long)st->checksum_errors);
+        return;
+    }
+    uint32_t alat = (uint32_t)(g.lat_e7 < 0 ? -g.lat_e7 : g.lat_e7);
+    uint32_t alon = (uint32_t)(g.lon_e7 < 0 ? -g.lon_e7 : g.lon_e7);
+    swo_printf("GPS: %s q%u %uD sat %u hdop %u lat %s%lu.%07lu lon %s%lu.%07lu "
+               "alt %ld cm vel %lu mm/s rumbo %u cdeg %02u:%02u:%02u %02u/%02u/%04u\r\n",
+               fix ? "FIX" : "sin fix", g.fix_quality, g.fix_type, g.satellites,
+               g.hdop_x100,
+               g.lat_e7 < 0 ? "-" : "", (unsigned long)(alat / 10000000U),
+               (unsigned long)(alat % 10000000U),
+               g.lon_e7 < 0 ? "-" : "", (unsigned long)(alon / 10000000U),
+               (unsigned long)(alon % 10000000U),
+               (long)g.alt_cm, (unsigned long)g.speed_mm_s, g.course_cdeg,
+               g.hour, g.minute, g.second, g.day, g.month, g.year);
 }
 
 /**
