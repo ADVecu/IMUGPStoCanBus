@@ -43,6 +43,8 @@ add_executable(${PROJECT_NAME}
     Core/Src/telemetry.c
     Core/Src/attitude.c
     Core/Src/lpf.c
+    Core/Src/mount_cal.c
+    Core/Src/settings.c
     Core/Src/main.c)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE stm32_hal m)

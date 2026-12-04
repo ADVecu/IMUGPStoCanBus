@@ -47,6 +47,19 @@
 #define CAN_ID_GPS_STATUS       (CAN_BASE_ID + 0x12U)
 #define CAN_ID_GPS_TIME         (CAN_BASE_ID + 0x13U)
 #define CAN_ID_ATTITUDE         (CAN_BASE_ID + 0x03U)
+#define CAN_ID_CAL_RESULT       (CAN_BASE_ID + 0x0EU)   /* respuesta a la calibracion */
+#define CAN_ID_COMMAND          (CAN_BASE_ID + 0x0FU)   /* comandos al modulo (se recibe) */
+
+/* Comandos (trama CAN_ID_COMMAND, 3 bytes o mas):
+ *   byte 0 = comando, bytes 1-2 = 0xCA 0x1B (clave, evita disparos por error)
+ *   0x01 = calibrar montaje (moto derecha y quieta ~1 s), 0x02 = borrar calibracion */
+#define CMD_KEY1                0xCAU
+#define CMD_KEY2                0x1BU
+#define CMD_CALIBRATE           0x01U
+#define CMD_CLEAR_CAL           0x02U
+#define CAL_SAMPLES             100U    /* 1 s a 100 Hz */
+#define CAL_STILL_GYRO_DPS      3.0f
+#define CAL_STILL_ACC_G         0.05f
 
 /* --- Compatibilidad con rusEFI --- */
 /* Poner en 0 para no mandar las tramas MM5.10 / E46. */
@@ -165,6 +178,9 @@ bool telemetry_gps_get(telemetry_gps_t *out);
 
 /** Ultima inclinacion calculada (para SWO / Live Watch). */
 typedef struct {
+    float mount_roll_deg;   /* calibracion de montaje en uso (0 si no hay) */
+    float mount_pitch_deg;
+    bool  mount_cal_valid;
     float roll_deg;         /* + = inclinada a la derecha */
     float pitch_deg;        /* + = nariz arriba */
     float speed_kmh;        /* velocidad usada en el calculo */

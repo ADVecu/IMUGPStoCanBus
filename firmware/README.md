@@ -225,6 +225,12 @@ y derecha debe dar ~0; apoyada en la pata lateral, unos -10 a -15 grados (a la
 izquierda). Por SWO sale cada segundo una linea `INCL: roll ... pitch ...` con
 la velocidad usada y su fuente.
 
+**Calibrar el cero (montaje):** con la moto derecha y quieta, mandar por CAN
+la trama `0x10F` con `01 CA 1B` (desde SavvyCAN: *Send Frames*, o desde Lua de
+rusEFI: `txCan(1, 0x10F, 0, {0x01, 0xCA, 0x1B})`). En ~1 s responde en `0x10E`
+(byte 0 = 0 OK) y queda guardado en flash. `02 CA 1B` la borra. Hasta 30
+grados. Detalle en `docs/can_protocol.md`.
+
 **GPS a 10 Hz:** al arrancar el firmware configura el E108 a 115200 baudios,
 10 Hz y solo GGA/GSA/RMC (si ya esta configurado, lo detecta y no hace nada).
 Desactivar con `GPS_AUTOCONFIG 0` en `gps.h`.
@@ -234,6 +240,7 @@ Pruebas del calculo en el PC:
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_attitude.c Core/Src/attitude.c -lm -o test_att && ./test_att
 cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_lpf.c Core/Src/lpf.c -lm -o test_lpf && ./test_lpf
+cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_mount_cal.c Core/Src/mount_cal.c -lm -o test_cal && ./test_cal
 ```
 
 ## Compilar

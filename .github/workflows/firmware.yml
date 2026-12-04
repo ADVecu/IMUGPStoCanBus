@@ -22,6 +22,8 @@ jobs:
           ./test_att
           cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_lpf.c Core/Src/lpf.c -lm -o test_lpf
           ./test_lpf
+          cc -std=c11 -Wall -Wextra -Werror -ICore/Inc test/test_mount_cal.c Core/Src/mount_cal.c -lm -o test_cal
+          ./test_cal
       - name: Compilar
         working-directory: firmware
         run: |

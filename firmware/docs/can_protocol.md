@@ -28,6 +28,8 @@ la base `0x100`; si se cambia `CAN_BASE_ID` hay que cambiar los IDs del DBC.
 | `0x111` | GPS_VELOCITY | en cada fix | Velocidad, rumbo, altitud |
 | `0x112` | GPS_STATUS | en cada fix | Calidad del fix, satelites, HDOP, contador |
 | `0x113` | GPS_TIME | en cada fix | Fecha y hora UTC |
+| `0x10E` | CAL_RESULT | al calibrar | Resultado de la calibracion de montaje |
+| `0x10F` | COMMAND (se recibe) | | Comandos al modulo: calibrar / borrar calibracion |
 | `0x103` | ATTITUDE | 20 ms (50 Hz) | Inclinacion y pitch calculados, velocidad usada |
 | `0x174` | MM5.10 YAW_Y | 10 ms | Para rusEFI: yaw rate, aceleracion lateral |
 | `0x178` | MM5.10 ROLL_X | 10 ms | Para rusEFI: aceleracion longitudinal |
@@ -81,7 +83,7 @@ IMU_ACCEL e IMU_GYRO salen juntas, una detras de la otra, con la misma muestra.
 | Bytes | Senal | Tipo | Descripcion |
 |---|---|---|---|
 | 0 | ProtocolVersion | uint8 | 1 |
-| 1 | Flags | bits | bit 0 ImuOk, bit 1 GpsPresent, bit 2 GpsFix, bit 3 CanErrorPassive, bit 4 CanBusOff |
+| 1 | Flags | bits | bit 0 ImuOk, bit 1 GpsPresent, bit 2 GpsFix, bit 3 CanErrorPassive, bit 4 CanBusOff, bit 5 MountCalibrated |
 | 2 | ImuStatus | uint8 | ver tabla de estados |
 | 3 | CanTec | uint8 | contador de errores de transmision del bxCAN |
 | 4-7 | Uptime | uint32 | segundos desde el arranque |
@@ -158,6 +160,34 @@ corregido hacia `atan(v * yaw_rate / g)` en marcha, o hacia la gravedad si la mo
 va parada o sin velocidad. Sin velocidad (SpeedSource = 0) el valor en curvas
 largas tiende a 0: no es confiable. Velocidad: la de rusEFI si llego en los
 ultimos 500 ms, si no la del GPS con fix.
+
+## Calibracion de montaje (0x10F / 0x10E)
+
+Si la placa no va perfectamente plana, se calibra una vez con la moto **derecha
+y quieta** (en paddock o con alguien sosteniendola), y queda guardado en flash
+(sobrevive a apagar y a regrabar el firmware). Corrige hasta 30 grados de roll y
+pitch de montaje; no corrige hacia donde apunta X en el plano (eso va con
+`IMU_MOUNT_X/Y/Z`).
+
+Enviar al modulo la trama `0x10F` (ID estandar, 3 bytes):
+
+| Bytes | Accion |
+|---|---|
+| `01 CA 1B` | Calibrar: mide 1 s y guarda |
+| `02 CA 1B` | Borrar la calibracion |
+
+Respuesta en `0x10E` CAL_RESULT:
+
+| Byte | Senal | Descripcion |
+|---|---|---|
+| 0 | CalResult | 5 midiendo, 0 OK, 1 se movio (repetir), 2 mas de 30 grados, 3 error de flash, 4 borrada |
+| 1 | CalValid | 1 si hay calibracion en uso |
+| 2-3 | MountRoll | int16, 0.01 grados: inclinacion de montaje medida |
+| 4-5 | MountPitch | int16, 0.01 grados |
+
+Se aplica a MM5.10 y ATTITUDE (no a `0x100`/`0x101`, que van crudas del sensor).
+`STATUS` bit 5 indica si hay calibracion. Desde rusEFI se puede mandar con Lua:
+`txCan(1, 0x10F, 0, {0x01, 0xCA, 0x1B})`.
 
 ## Compatibilidad con rusEFI
 

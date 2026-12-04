@@ -6,6 +6,8 @@
 #include "attitude.h"
 #include "can_bus.h"
 #include "lpf.h"
+#include "mount_cal.h"
+#include "settings.h"
 #include "main.h"
 #include "swo.h"
 
@@ -18,6 +20,7 @@
 #define STATUS_GPS_FIX          (1U << 2)
 #define STATUS_CAN_ERR_PASSIVE  (1U << 3)
 #define STATUS_CAN_BUS_OFF      (1U << 4)
+#define STATUS_MOUNT_CAL        (1U << 5)
 
 static uint8_t imu_counter;
 static uint8_t gps_counter;
@@ -44,6 +47,13 @@ static uint32_t last_imu_ms;
 static bool imu_started;
 static uint8_t att_div;
 static uint8_t att_counter;
+
+/* Calibracion de montaje */
+static mount_cal_t mount_cal;
+static bool cal_running;
+static uint32_t cal_n;
+static float cal_sum[3];
+static bool cal_still;
 
 /* Filtros de las tramas MM5.10: acel X/Y/Z y giro X/Y/Z */
 static lpf2_t mm510_lpf[6];
@@ -102,6 +112,9 @@ static void to_vehicle(const float in[3], float out[3])
     out[2] = pick_axis(in, IMU_MOUNT_Z);
 }
 
+static int16_t cdeg(float deg);
+static void handle_command(uint8_t cmd);
+
 /* ---------- Velocidad: rusEFI si llega, si no GPS ---------- */
 
 static void rx_poll(uint32_t now)
@@ -115,6 +128,9 @@ static void rx_poll(uint32_t now)
             ecu_kph = data[ECU_SPEED_BYTE];
             ecu_rx_ms = now;
             ecu_seen = true;
+        } else if (id == CAN_ID_COMMAND && len >= 3U &&
+                   data[1] == CMD_KEY1 && data[2] == CMD_KEY2) {
+            handle_command(data[0]);
         }
     }
 }
@@ -208,6 +224,73 @@ static void send_e46_speed(void)
     can_bus_send(CAN_ID_E46_ABS, b, 8);
 }
 
+/* ---------- Calibracion de montaje ---------- */
+
+static void send_cal_result(mount_cal_result_t r)
+{
+    uint8_t b[8] = {0};
+    b[0] = (uint8_t)r;
+    b[1] = mount_cal.valid ? 1U : 0U;
+    put_u16(&b[2], (uint16_t)cdeg(mount_cal.roll_deg));
+    put_u16(&b[4], (uint16_t)cdeg(mount_cal.pitch_deg));
+    can_bus_send(CAN_ID_CAL_RESULT, b, 8);
+}
+
+static void handle_command(uint8_t cmd)
+{
+    if (cmd == CMD_CALIBRATE) {
+        cal_running = true;
+        cal_n = 0;
+        cal_sum[0] = cal_sum[1] = cal_sum[2] = 0.0f;
+        cal_still = true;
+        send_cal_result(MOUNT_CAL_BUSY);
+        swo_puts("Montaje: calibrando, no mover...\r\n");
+    } else if (cmd == CMD_CLEAR_CAL) {
+        cal_running = false;
+        bool ok = settings_clear();
+        mount_cal_identity(&mount_cal);
+        attitude_init(&att);
+        send_cal_result(ok ? MOUNT_CAL_CLEARED : MOUNT_CAL_FLASH_ERROR);
+        swo_puts("Montaje: calibracion borrada\r\n");
+    }
+}
+
+/** Acumula una muestra (acel/giro en ejes del vehiculo, SIN calibrar). */
+static void cal_sample(const float acc[3], const float gyr[3])
+{
+    float n = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
+    if (fabsf(n - 1.0f) > CAL_STILL_ACC_G) {
+        cal_still = false;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(gyr[i]) > CAL_STILL_GYRO_DPS) {
+            cal_still = false;
+        }
+        cal_sum[i] += acc[i];
+    }
+    if (++cal_n < CAL_SAMPLES) {
+        return;
+    }
+    cal_running = false;
+
+    mount_cal_result_t r = MOUNT_CAL_NOT_STILL;
+    if (cal_still) {
+        float g[3] = { cal_sum[0] / (float)cal_n, cal_sum[1] / (float)cal_n,
+                       cal_sum[2] / (float)cal_n };
+        r = mount_cal_compute(&mount_cal, g);
+        if (r == MOUNT_CAL_OK) {
+            if (!settings_save_mount_cal(&mount_cal)) {
+                r = MOUNT_CAL_FLASH_ERROR;
+            }
+            attitude_init(&att);    /* reiniciar con los ejes nuevos */
+        }
+    }
+    send_cal_result(r);
+    swo_printf("Montaje: resultado %u, roll %ld pitch %ld (centesimas de grado)\r\n",
+               (unsigned)r, (long)(mount_cal.roll_deg * 100.0f),
+               (long)(mount_cal.pitch_deg * 100.0f));
+}
+
 bool telemetry_init(void)
 {
     bool ok = can_bus_init();
@@ -219,12 +302,18 @@ bool telemetry_init(void)
         swo_puts("CAN: no se pudo iniciar el bxCAN\r\n");
     }
     if (ok) {
-        static const uint16_t rx_ids[] = { ECU_SPEED_CAN_ID };
-        if (!can_bus_set_rx_ids(rx_ids, 1)) {
+        static const uint16_t rx_ids[] = { ECU_SPEED_CAN_ID, CAN_ID_COMMAND };
+        if (!can_bus_set_rx_ids(rx_ids, 2)) {
             swo_puts("CAN: no se pudo configurar el filtro de recepcion\r\n");
         }
     }
     attitude_init(&att);
+    if (settings_load_mount_cal(&mount_cal)) {
+        swo_printf("Montaje: calibrado, roll %ld pitch %ld (centesimas de grado)\r\n",
+                   (long)(mount_cal.roll_deg * 100.0f), (long)(mount_cal.pitch_deg * 100.0f));
+    } else {
+        swo_puts("Montaje: sin calibrar\r\n");
+    }
     for (int i = 0; i < 3; i++) {
         lpf2_init(&mm510_lpf[i], MM510_LPF_ACC_HZ, IMU_SAMPLE_HZ);
         lpf2_init(&mm510_lpf[3 + i], MM510_LPF_GYRO_HZ, IMU_SAMPLE_HZ);
@@ -241,6 +330,11 @@ void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
     /* --- Inclinacion (ejes del vehiculo) --- */
     to_vehicle(d->acc_g, acc);
     to_vehicle(d->gyr_dps, gyr);
+    if (cal_running) {
+        cal_sample(acc, gyr);
+    }
+    mount_cal_apply(&mount_cal, acc, acc);
+    mount_cal_apply(&mount_cal, gyr, gyr);
 
     float dt = imu_started ? (float)(now - last_imu_ms) / 1000.0f : 0.01f;
     last_imu_ms = now;
@@ -255,6 +349,9 @@ void telemetry_send_imu(const bmi088_data_t *d, bmi088_status_t imu_status)
     telemetry_attitude.pitch_deg  = att.pitch_deg;
     telemetry_attitude.speed_kmh  = speed_mps * 3.6f;
     telemetry_attitude.speed_src  = src;
+    telemetry_attitude.mount_roll_deg  = mount_cal.roll_deg;
+    telemetry_attitude.mount_pitch_deg = mount_cal.pitch_deg;
+    telemetry_attitude.mount_cal_valid = mount_cal.valid;
 
 #if TELEMETRY_RUSEFI_IMU
     {
@@ -345,6 +442,7 @@ static void send_status(bmi088_status_t imu_status, uint32_t now)
     if (gps_fix)                      flags |= STATUS_GPS_FIX;
     if (can_bus_stats.error_passive)  flags |= STATUS_CAN_ERR_PASSIVE;
     if (can_bus_stats.bus_off)        flags |= STATUS_CAN_BUS_OFF;
+    if (mount_cal.valid)              flags |= STATUS_MOUNT_CAL;
 
     /* STATUS: version, flags, estado IMU, TEC, tiempo encendido u32 [s] */
     b[0] = CAN_PROTOCOL_VERSION;
