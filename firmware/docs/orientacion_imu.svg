@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 640" width="600" height="640" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="hx" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62828"/></marker>
+    <marker id="hy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2a9d3f"/></marker>
+  </defs>
+  <rect width="600" height="640" fill="#ffffff"/>
+  <text x="300" y="34" text-anchor="middle" font-size="24" font-weight="bold" fill="#111">IMUGPStoCAN - orientacion de montaje</text>
+  <text x="300" y="58" text-anchor="middle" font-size="14" fill="#444">Vista desde arriba (lado de componentes)</text>
+
+  <!-- Placa 50 x 50 mm, escala 6 px/mm, origen (150,110) -->
+  <rect x="150" y="110" width="300" height="300" rx="10" fill="#1f5f3a" stroke="#0d2e1b" stroke-width="3"/>
+  <!-- J1 conector (arriba, centrado en x=25 mm) -->
+  <rect x="235" y="88" width="130" height="40" rx="4" fill="#d9d9d9" stroke="#555" stroke-width="2"/>
+  <text x="300" y="113" text-anchor="middle" font-size="15" font-weight="bold" fill="#222">J1 (conector)</text>
+  <!-- U2 MCU (26.1, 36.9) -->
+  <rect x="285" y="310" width="42" height="42" fill="#2b2b2b" stroke="#000"/>
+  <text x="306" y="335" text-anchor="middle" font-size="11" fill="#ddd">MCU</text>
+  <!-- U6 BMI088 (6.86, 42.9), 4.5 x 3 mm -->
+  <rect x="178" y="358" width="27" height="18" fill="#2b2b2b" stroke="#000"/>
+  <circle cx="182" cy="353" r="2.5" fill="#fff"/>
+  <text x="192" y="394" text-anchor="middle" font-size="12" fill="#fff">U6 IMU</text>
+
+  <!-- Ejes en la placa -->
+  <line x1="300" y1="230" x2="420" y2="230" stroke="#d62828" stroke-width="10" marker-end="url(#hx)"/>
+  <text x="352" y="215" text-anchor="middle" font-size="22" font-weight="bold" fill="#fff">X</text>
+  <line x1="300" y1="230" x2="300" y2="150" stroke="#2a9d3f" stroke-width="10" marker-end="url(#hy)"/>
+  <text x="318" y="185" font-size="22" font-weight="bold" fill="#fff">Y</text>
+  <circle cx="300" cy="230" r="14" fill="#fff" stroke="#1d4ed8" stroke-width="4"/>
+  <circle cx="300" cy="230" r="4" fill="#1d4ed8"/>
+  <text x="262" y="256" font-size="18" font-weight="bold" fill="#fff">Z</text>
+
+  <!-- Etiquetas de vehiculo -->
+  <text x="470" y="236" font-size="20" font-weight="bold" fill="#d62828">ADELANTE</text>
+  <text x="470" y="256" font-size="13" fill="#d62828">(X, hacia el frente)</text>
+  <text x="300" y="80" text-anchor="middle" font-size="16" font-weight="bold" fill="#2a9d3f"></text>
+  <text x="20" y="140" font-size="18" font-weight="bold" fill="#2a9d3f">IZQUIERDA</text>
+  <text x="20" y="160" font-size="13" fill="#2a9d3f">(Y, lado del J1)</text>
+  <path d="M120,150 L150,150" stroke="#2a9d3f" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="20" y="300" font-size="18" font-weight="bold" fill="#1d4ed8">ARRIBA</text>
+  <text x="20" y="320" font-size="13" fill="#1d4ed8">(Z, sale de la placa)</text>
+
+  <!-- Instrucciones -->
+  <g font-size="14" fill="#222">
+    <text x="30" y="450" font-weight="bold" font-size="16">Montaje por defecto (IMU_MOUNT_X=1, Y=2, Z=3):</text>
+    <text x="30" y="474">- Placa plana, componentes hacia arriba.</text>
+    <text x="30" y="496">- Flecha roja (X) hacia el frente del vehiculo.</text>
+    <text x="30" y="518">- J1 queda hacia el lado izquierdo (visto montado en el vehiculo).</text>
+    <text x="30" y="540">- Desviaciones de pocos grados: se corrigen con la calibracion CAN 0x10F (01 CA 1B).</text>
+    <text x="30" y="574" font-weight="bold" font-size="16">Comprobar antes de cerrar la carcasa:</text>
+    <text x="30" y="598">Apuntar la flecha X hacia el cielo: en 0x100 AccX debe dar ~ +1000 mg.</text>
+    <text x="30" y="620">Si da ~ -1000 mg, o la sube AccY, la flecha esta mal: avisar para corregirla.</text>
+  </g>
+</svg>
