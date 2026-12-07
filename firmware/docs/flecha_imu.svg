@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" width="240" height="200" font-family="Arial, Helvetica, sans-serif" fill="#000">
+  <!-- Flecha principal: X = adelante -->
+  <path d="M90,10 L140,70 L108,70 L108,160 L72,160 L72,70 L40,70 Z"/>
+  <text x="90" y="190" text-anchor="middle" font-size="22" font-weight="bold">ADELANTE</text>
+  <!-- Ejes pequenos: X (en la flecha), Y a la izquierda, Z saliendo -->
+  <g transform="translate(205,150)">
+    <line x1="0" y1="0" x2="0" y2="-26" stroke="#000" stroke-width="3"/>
+    <path d="M0,-34 L-6,-24 L6,-24 Z"/>
+    <text x="6" y="-28" font-size="12" font-weight="bold">X</text>
+    <line x1="0" y1="0" x2="-26" y2="0" stroke="#000" stroke-width="3"/>
+    <path d="M-34,0 L-24,-6 L-24,6 Z"/>
+    <text x="-34" y="-6" font-size="12" font-weight="bold">Y</text>
+    <circle cx="0" cy="0" r="6" fill="#fff" stroke="#000" stroke-width="2.5"/>
+    <circle cx="0" cy="0" r="2" />
+    <text x="9" y="14" font-size="12" font-weight="bold">Z</text>
+  </g>
+</svg>
